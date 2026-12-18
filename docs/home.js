@@ -5,7 +5,8 @@
   'use strict';
   var X = window.TNSXApp, S = X.S, U = X.U, K = X.K;
   var $ = U.$, esc = U.esc;
-  var H = { rendered: false, featured: [], mapDrawn: false };
+  var H = { rendered: false, featured: [] };
+  var sky = X.skyPanel({ id: 'skymap' });
 
   function surveysPhrase() {
     var s = Object.keys(S.meta.sources || {}), out = [];
@@ -32,7 +33,7 @@
     var search = '<div class="hero-search"><div class="spot"><div class="spot-field">' + U.icon('search', 2) +
       '<input type="search" id="hero-q" placeholder="Search a TNS name, internal name, Rubin diaObjectId or “RA Dec”" aria-label="Search transients" autocomplete="off" spellcheck="false"></div>' +
       '<ul class="suggest" id="hero-suggest" hidden></ul></div></div>';
-    var tnsOnly = X.hasSamples() ? '#/explore?pre=SN&amp;pre=AT&amp;sort=_npts' : '#/explore';
+    var tnsOnly = X.hasSamples() ? '#/explore?' + X.F.tnsPrefixes.map(function (v) { return 'pre=' + v + '&amp;'; }).join('') + 'sort=_npts' : '#/explore';
     var act = '<div class="hero-actions"><a class="btn btn-primary btn-lg" href="' + tnsOnly + '">Explore all ' + U.fint(S.nTns) + ' ' + U.icon('arrow', 2) + '</a>' +
       '<button type="button" class="btn btn-lg" id="hero-random">' + U.icon('shuffle', 1.8) + 'Random transient</button></div>';
     if (X.teamOffer()) {
@@ -54,11 +55,7 @@
       stat(U.fint(srcN), 'Photometry sources', surveysPhrase().replace(/^./, function (c) { return c.toUpperCase(); })) +
       stat(U.fint(S.totalPoints), 'Photometry points', 'detections, forced photometry and limits') +
       stat(U.fint(S.nTyped), 'Spectroscopically typed', pct + '% carry a TNS classification') + '</div>' +
-      '<section class="section" aria-labelledby="h-sky"><div class="section-head"><h2 id="h-sky">The sky</h2>' +
-      '<p>Every transient on a Mollweide projection of the celestial sphere, east to the left. Narrow it by survey region or by what an object has; click a dot to open its lightcurve.</p></div>' +
-      '<div class="card map-card"><div class="sky-tools" id="sky-tools"></div>' +
-      '<div class="map-head"><div class="legend" id="sky-legend"></div><span class="muted" style="font-size:12px">RA 0h at centre · dotted line: Galactic plane</span></div>' +
-      '<div class="skymap" id="skymap" role="img" aria-label="Sky map of transients"><div class="sk"></div></div></div></section>' +
+      sky.html() +
       '<section class="section" aria-labelledby="h-disc"><div class="section-head"><h2 id="h-disc">Discoveries over time</h2>' +
       '<p>TNS discoveries per week. The shaded band is the EDP2 visit window. Click a week to explore it.</p></div>' +
       '<div class="card hist-card"><svg class="dhist" id="dhist" role="img" aria-label="Histogram of discovery dates by week"></svg></div></section>' +
@@ -69,9 +66,7 @@
       '<p>Spectroscopically typed supernovae with the most measurements across sources.</p></div><div class="feat-grid" id="feat">' + featuredCards() + '</div></section>' +
       '</div>';
     X.attachSuggest($('#hero-q'), $('#hero-suggest'), { limit: 7 });
-    renderSkyTools();
-    wireSkyTools();
-    drawMap();                     // counts and legend now; the map itself once Plotly loads
+    sky.mount();                   // counts and legend now; the map itself once Plotly loads
     var ub = $('#home-unlock');
     if (ub) ub.addEventListener('click', function () { if (X.team && X.team.openDialog) X.team.openDialog(); });
     $('#hero-random').addEventListener('click', function () {
@@ -241,148 +236,8 @@
       var b = e.target.closest('rect.bar');
       if (!b) return;
       var k = +b.getAttribute('data-k'), a = H.hist.d0 + k * H.hist.bw;
-      X.go('#/explore?' + (S.nDp2Only ? 'pre=SN&pre=AT&' : '') + 'disc=' + U.isoDate(a) + '..' + U.isoDate(a + H.hist.bw - 1));
+      X.go('#/explore?' + (S.nDp2Only ? X.F.tnsPrefixes.map(function (v) { return 'pre=' + v + '&'; }).join('') : '') + 'disc=' + U.isoDate(a) + '..' + U.isoDate(a + H.hist.bw - 1));
     });
-  }
-
-  // ------------------------------------------------------------------ sky map: survey region + "has" chips
-  // The region is all / WFD / DDF; chips AND together. Each maps onto Explore facets, so
-  // "Open in Explore" carries the same selection over.
-  H.sky = { reg: '', on: {} };
-  var REGIONS = [['', 'All'], ['WFD', 'WFD'], ['DDF', 'DDF']];
-  function hasData(i) {
-    for (var a = 0; a < S.srcKeys.length; a++) if (U.V(i, 'n_' + S.srcKeys[a]) > 0) return true;
-    return false;
-  }
-  function skyDefs() {
-    if (H.defs) return H.defs;
-    var d = [], team = S.isPrivate, offer = !S.isPrivate && !!S.meta.team_access;
-    var ek = S.srcKeys.filter(function (k) { return /^edp2_/.test(k); });
-    if (U.has('alert_ids')) d.push({ id: 'rid', label: 'Rubin alert diaObjectId', test: function (i) { return X.hasRid(i, 'alert'); }, p: [['rid', 'yes']] });
-    // A per-object flag, not an outline: the map never draws the dp2.CoaddPatches polygons
-    var coaddTip = 'TNS transients whose position lies inside a DP2 deep-coadd patch (dp2.CoaddPatches). ' +
-      'The map shows these transients, not the patch outlines, so patches with no TNS transient stay empty. DP2-only candidates carry no coadd flag.';
-    if (team && U.has('edp2_coadd')) d.push({ id: 'coadd', label: 'Inside EDP2 deep coadd', tip: coaddTip, priv: true, test: function (i) { return U.V(i, 'edp2_coadd') === true; }, p: [['ecov', '1']] });
-    else if (offer) d.push({ id: 'coadd', label: 'Inside EDP2 deep coadd', locked: true });
-    if (team && U.has('edp2_id')) d.push({ id: 'dp2', label: 'DP2 diaObjectId', priv: true, test: X.F.isMatched, p: [['em', '1']] });
-    else if (offer) d.push({ id: 'dp2', label: 'DP2 diaObjectId', locked: true });
-    if (team && ek.length) {
-      d.push({ id: 'edp2', label: 'EDP2 photometry', priv: true, test: function (i) { return ek.some(function (k) { return U.V(i, 'n_' + k) > 0; }); },
-        p: ek.map(function (k) { return ['src', k]; }).concat([['srcmode', 'any']]) });
-    } else if (offer) d.push({ id: 'edp2', label: 'EDP2 photometry', locked: true });
-    if (team && U.has('edp2_salt')) d.push({ id: 'salt', label: 'DP2 SALT candidates', priv: true, test: function (i) { return !!X.saltTier(i); },
-      p: [['salt', 'broad']] });
-    if (team && U.has('edp2_salt')) {
-      // SALT tiers are nested (choosing good gives strict + good); TNS / not-TNS splits the candidates by whether the site's TNS list has them
-      d.push({ id: 'saltS', label: 'SALT strict', priv: true, test: function (i) { return X.saltTier(i) === 'strict'; }, p: [['salt', 'strict']] },
-        { id: 'saltG', label: 'SALT good or better', priv: true, test: function (i) { var t = X.saltTier(i); return t === 'strict' || t === 'good'; }, p: [['salt', 'good']] },
-        { id: 'tns', label: 'In the TNS list', priv: true, test: function (i) { return !X.isDp2Only(i); }, p: [['pre', 'SN'], ['pre', 'AT']] },
-        { id: 'notns', label: 'Not in TNS (DP2 only)', priv: true, test: X.isDp2Only, p: [['pre', 'DP2']] });
-    }
-    if (team && U.has('edp2_fu')) {
-      // December follow-up: P1 (all four P1 classes) and the whole list
-      var p1 = (X.F.fuByLevel || {}).P1 || [];
-      d.push({ id: 'fuP1', label: 'Follow-up P1', priv: true, test: function (i) { return X.fuLevel(X.fuClass(i)) === 'P1'; }, p: p1.map(function (c) { return ['fu', c]; }) },
-        { id: 'fu', label: 'On the follow-up list', priv: true, test: function (i) { return !!X.fuClass(i); },
-          p: [].concat.apply([], K.FU_LEVELS.map(function (l) { return ((X.F.fuByLevel || {})[l] || []).map(function (c) { return ['fu', c]; }); })) });
-    }
-    if (U.has('debass')) d.push({ id: 'debass', label: 'DEBASS target', test: function (i) { return !!U.V(i, 'debass'); }, p: [['debass', 'FINISHED'], ['debass', 'YES']] });
-    d.push({ id: 'ia', label: 'SN Ia', test: function (i) { return U.classGroup(U.V(i, 'type')) === 'Ia'; }, p: [['cg', 'Ia']] });
-    d.push({ id: 'lc', label: 'Lightcurve data', test: hasData, p: S.srcKeys.map(function (k) { return ['src', k]; }).concat([['srcmode', 'any']]) });
-    H.defs = d;
-    return d;
-  }
-  function isWfd(i) { return (U.V(i, 'region') || 'WFD') === 'WFD'; }
-  // One pass: the selection, and what each chip and region option would give if chosen.
-  function skyEval() {
-    var defs = skyDefs().filter(function (d) { return !d.locked; });
-    var on = defs.filter(function (d) { return H.sky.on[d.id]; }), reg = U.has('region') ? H.sky.reg : '';
-    var sel = [], other = [], chipN = {}, regN = { '': 0, WFD: 0, DDF: 0 };
-    defs.forEach(function (d) { chipN[d.id] = 0; });
-    for (var i = 0; i < S.N; i++) {
-      var ok = true;
-      for (var a = 0; a < on.length && ok; a++) ok = on[a].test(i);
-      var w = isWfd(i), inReg = !reg || (reg === 'WFD') === w;
-      if (ok) {
-        regN['']++; regN[w ? 'WFD' : 'DDF']++;
-        if (inReg) for (var b = 0; b < defs.length; b++) if (H.sky.on[defs[b].id] || defs[b].test(i)) chipN[defs[b].id]++;
-      }
-      if (ok && inReg) sel.push(i); else other.push(i);
-    }
-    return { sel: sel, other: other, chipN: chipN, regN: regN, active: on.length > 0 || !!reg };
-  }
-  function skyLink() {
-    var p = new URLSearchParams(), on = skyDefs().filter(function (d) { return H.sky.on[d.id] && !d.locked; });
-    var edp2 = on.some(function (d) { return d.id === 'edp2'; });   // EDP2 photometry already implies lightcurve data
-    on.forEach(function (d) {
-      if (d.id === 'lc' && edp2) return;
-      d.p.forEach(function (kv) { if (!(kv[0] === 'srcmode' && p.has('srcmode'))) p.append(kv[0], kv[1]); });
-    });
-    if (H.sky.reg === 'WFD') p.append('reg', 'WFD');
-    else if (H.sky.reg === 'DDF') (X.F.ddfFields || []).forEach(function (f) { p.append('reg', f); });
-    return '#/explore?' + p.toString();
-  }
-  function renderSkyTools() {
-    var h = '';
-    if (U.has('region')) {
-      h += '<span class="seg sm" role="radiogroup" aria-label="Survey region">' + REGIONS.map(function (r) {
-        return '<label title="' + (r[0] === 'DDF' ? 'LSST Deep Drilling Fields: ' + esc((X.F.ddfFields || []).join(', ')) : r[0] === 'WFD' ? 'Outside the Deep Drilling Fields' : 'Every region') + '">' +
-          '<input type="radio" name="skyreg" value="' + r[0] + '"' + (H.sky.reg === r[0] ? ' checked' : '') + '><span>' + r[1] +
-          '<b class="n" data-regn="' + (r[0] || 'all') + '"></b></span></label>';
-      }).join('') + '</span>';
-    }
-    h += '<span class="tchips" role="group" aria-label="Only transients with">' + skyDefs().map(function (d) {
-      if (d.locked) return '<button type="button" class="tchip locked" data-sky-lock title="Unlock team access to filter by Rubin DP2 data">' + U.icon('lock', 2) + esc(d.label) + '</button>';
-      return '<button type="button" class="tchip' + (d.priv ? ' priv' : '') + '" data-sky="' + d.id + '"' + (d.tip ? ' title="' + esc(d.tip) + '"' : '') + ' aria-pressed="' + (H.sky.on[d.id] ? 'true' : 'false') + '">' +
-        esc(d.label) + '<span class="n"></span></button>';
-    }).join('') + '</span>';
-    $('#sky-tools').innerHTML = h;
-  }
-  function wireSkyTools() {
-    var box = $('#sky-tools');
-    box.addEventListener('change', function (e) { if (e.target.name === 'skyreg') { H.sky.reg = e.target.value; drawMap(); } });
-    box.addEventListener('click', function (e) {
-      var b = e.target.closest('button');
-      if (!b) return;
-      if (b.hasAttribute('data-sky-lock')) { if (X.team && X.team.openDialog) X.team.openDialog(); return; }
-      var id = b.getAttribute('data-sky');
-      if (H.sky.on[id]) delete H.sky.on[id]; else H.sky.on[id] = true;
-      b.setAttribute('aria-pressed', H.sky.on[id] ? 'true' : 'false');
-      drawMap();
-    });
-    $('#sky-legend').addEventListener('click', function (e) {
-      if (!e.target.closest('[data-sky-clear]')) return;
-      H.sky = { reg: '', on: {} };
-      renderSkyTools();
-      drawMap();
-    });
-  }
-  function drawMap() {
-    var ev = skyEval(), legend, layers;
-    U.$all('[data-sky]').forEach(function (b) {
-      var n = ev.chipN[b.getAttribute('data-sky')] || 0;
-      b.querySelector('.n').textContent = U.fint(n);
-      b.classList.toggle('zero', !n && b.getAttribute('aria-pressed') !== 'true');
-    });
-    U.$all('[data-regn]').forEach(function (b) { var k = b.getAttribute('data-regn'); b.textContent = U.fint(ev.regN[k === 'all' ? '' : k]); });
-    if (ev.active) {
-      legend = '<span class="li"><span class="dot" style="background:var(--dot-data)"></span>Selected · ' + U.fint(ev.sel.length) + '</span>' +
-        '<span class="li"><span class="dot" style="background:var(--dot-none)"></span>Other transients · ' + U.fint(ev.other.length) + '</span>' +
-        (ev.sel.length ? '<a class="li go" href="' + esc(skyLink()) + '">Open ' + U.fint(ev.sel.length) + ' in Explore' + U.icon('arrow', 2) + '</a>' : '') +
-        '<button type="button" class="linkbtn" data-sky-clear>Clear</button>' +
-        (H.sky.on.coadd ? '<span class="muted" style="font-size:12px">Coadd: transients inside DP2 deep-coadd patches, not the patch outlines</span>' : '');
-      layers = [{ idx: ev.other, dot: '--dot-none', size: 3.2, opacity: 0.9 }, { idx: ev.sel, dot: '--dot-data', size: X.skySize(ev.sel.length), opacity: 0.92 }];
-    } else {
-      var yes = [], no = [];
-      for (var i = 0; i < S.N; i++) (hasData(i) ? yes : no).push(i);
-      legend = '<span class="li"><span class="dot" style="background:var(--dot-data)"></span>With lightcurve data · ' + U.fint(yes.length) + '</span>' +
-        '<span class="li"><span class="dot" style="background:var(--dot-none)"></span>No photometry in this build · ' + U.fint(no.length) + '</span>';
-      layers = [{ idx: no, dot: '--dot-none', size: 3.4, opacity: 0.95 }, { idx: yes, dot: '--dot-data', size: 4.4, opacity: 0.9 }];
-    }
-    $('#sky-legend').innerHTML = legend;
-    if (!window.Plotly) return;
-    X.skyMap($('#skymap'), layers);
-    H.mapDrawn = true;
   }
 
   // ------------------------------------------------------------------ did Rubin see it first?
@@ -503,17 +358,13 @@
       H.view = view;
       render(document.getElementById('view-' + view));
       U.idle(loadSparks);
-      X.ensurePlotly().then(drawMap).catch(function () {
-        var el = $('#skymap');
-        if (el) el.innerHTML = '<div class="lc-msg">The sky map needs Plotly from cdn.jsdelivr.net, which did not load.</div>';
-      });
     } else {
       drawHist();
       drawLead();
-      if (window.Plotly && H.mapDrawn) window.Plotly.Plots.resize($('#skymap'));
+      sky.resize();
     }
   }
-  function onTheme() { if (H.mapDrawn) drawMap(); drawSparks(); }
+  function onTheme() { sky.onTheme(); drawSparks(); }
   X.tnsHome = { show: function () { show('home'); }, onTheme: onTheme };      // Home without the DP2 samples (docs/samples.js)
   X.views.tns = {
     show: function () {

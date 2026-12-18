@@ -16,7 +16,7 @@ FASTDB's processing version.
 - **Samples** (Home once team access is unlocked, and in the private build; `docs/samples.js`): the December 2026
   DP2 follow-up list by level (P1, P2, P3, P4, hold), class or core set (`#/samples/P1`, `#/samples/P1a`,
   `#/samples/core`), with its redshift and x1-c distributions, a gallery of DP2 stamps, nightly light curves and
-  SALT3 models, and the sky. Locked visitors see a note on what the samples are, then the public TNS catalogue.
+  SALT3 models, and the TNS page's sky card with two more chips (this sample, rest of the list). Locked visitors see a note on what the samples are, then the public TNS catalogue.
 - **TNS catalogue** (`#/tns`; on Home while the samples are locked; `docs/home.js`): totals, sky map, discoveries
   over time, "Did Rubin see it first?", sources and well-sampled transients.
 - **Explore**: faceted filters (type, region, DEBASS, sources, Rubin first?, metaDEBASS confidence and more), a table or sky view, all in the URL.

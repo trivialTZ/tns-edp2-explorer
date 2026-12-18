@@ -48,7 +48,7 @@ const meta = { mode: 'private', team: true, sources: {}, followup: { n: 4, by_le
   n_sptype: 1, sptype_src: 'SURVEY X spectrum (not public)', s_pass: 2.79, s_sp_pass: 6.38 } };
 
 function setup(inTables) {
-  const app = load(['app.js', 'filters.js', 'object.js', 'home.js', 'samples.js', 'about.js']);
+  const app = load(['app.js', 'filters.js', 'object.js', 'sky.js', 'home.js', 'samples.js', 'about.js']);
   const X = app.X, S = X.S;
   X.K.FU_PRIVATE_Z_IN_TABLES = inTables;
   S.meta = JSON.parse(JSON.stringify(meta)); S.cols = cols; S.rows = rows.map(r => r.slice()); S.N = rows.length; S.isPrivate = true; S.srcKeys = [];
@@ -138,6 +138,23 @@ assert.strictEqual(P.resolve(null).key, 'P1');
 eq([P.resolve('P3').cls, P.resolve('P3-sept').cls, P.resolve('P3-sept').key], [null, 'P3', 'P3-sept'], 'a class named like its level has its own address');
 eq([P.resolve('hold').rows.length, P.resolve('Nhold').key], [1, 'Nhold']);
 assert(P.tab('P1').includes('#/samples/P1"') && P.tab('P1').includes('Top priority') && !P.tab('P1').includes('undefined'));
+// the sky card keeps every chip of the TNS page's and adds two that follow the sample
+const sky = P.sky, tnsIds = X.skyPanel({ id: 't' }).chips().map(d => d.id);
+for (const key of ['P1', 'P1a', 'core', 'P3', 'Nhold']) {
+  P.state.cur = P.resolve(key);
+  const chips = sky.chips();
+  eq(chips.map(d => d.id), ['smp', 'smprest'].concat(tnsIds), 'two new chips, the others unchanged');
+  for (const a of chips) for (const b of chips) {
+    sky.on = { [a.id]: true, [b.id]: true };
+    const sel = names(S, sky.evaluate().sel).sort(), fuOnly = /^(smp|smprest|fu|fuP1)$/;
+    if (sel.length && fuOnly.test(a.id) && fuOnly.test(b.id)) eq(names(S, run(F, sky.link().split('?')[1]).result).sort(), sel, key + ': ' + a.id + ' + ' + b.id + ' opens the same rows in Explore');
+  }
+  sky.on = { smp: true }; const n = sky.evaluate().sel.length;
+  sky.on = { smprest: true }; assert.strictEqual(n + sky.evaluate().sel.length, 4, 'sample and rest make the list');
+}
+sky.on = {};
+assert.strictEqual(sky.evaluate().active, false, 'nothing chosen: every transient, as on the TNS page');
+P.state.cur = null;
 let gc = P.card(4);
 assert(gc.includes('on page') && !gc.includes('0.3123') && gc.includes('Ia (secure)') && gc.includes('not public'), 'gallery card hides a non-public z with the switch off');
 assert(P.card(0).includes('0.0512') && !P.card(0).includes('zpriv'), 'public spec-z on a card');

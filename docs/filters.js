@@ -63,7 +63,10 @@
     addCat({ id: 'type', label: 'TNS classification', values: types.map(function (t) { return { v: t[0], label: t[0] === '__none__' ? 'Untyped' : t[0] }; }),
       get: function (i) { return F.typeKey[i]; }, search: true, open: true, show: 8 });
     var jp = C.prefix;
-    addCat({ id: 'pre', label: 'Name prefix', values: [{ v: 'SN', label: 'SN · supernova' }, { v: 'AT', label: 'AT · astronomical transient' }]
+    var PRE = { SN: 'supernova', AT: 'astronomical transient', TDE: 'tidal disruption event', FRB: 'fast radio burst' }, seenPre = {};
+    for (i = 0; i < S.N; i++) seenPre[rows[i][jp]] = 1;
+    F.tnsPrefixes = Object.keys(PRE).filter(function (k) { return k === 'SN' || k === 'AT' || seenPre[k]; });    // every row but the DP2-only ones
+    addCat({ id: 'pre', label: 'Name prefix', values: F.tnsPrefixes.map(function (k) { return { v: k, label: k + ' · ' + PRE[k] }; })
       .concat(S.nDp2Only ? [{ v: 'DP2', label: S.meta.followup ? 'DP2 · DP2 candidate, not in TNS here' : 'DP2 · SALT candidate, not in TNS here' }] : []),
       get: function (i) { return rows[i][jp]; }, open: true });
     if (C.n_spec !== undefined) {

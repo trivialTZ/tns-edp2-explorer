@@ -11,7 +11,8 @@
   var X = window.TNSXApp, S = X.S, U = X.U, K = X.K;
   var $ = U.$, esc = U.esc, V = U.V;
   var PAGE = 24, BANDS = ['u', 'g', 'r', 'i', 'z', 'y'];
-  var G = { key: null, sort: 'edp2_fu', page: 0, rows: [], cards: {}, loads: {}, built: false, y: null, map: false };
+  var G = { key: null, sort: 'edp2_fu', page: 0, rows: [], cards: {}, loads: {}, built: false, y: null, mounted: false };
+  var sky = X.skyPanel({ id: 'smp-sky', extra: skyChips, onOpen: function () { G.y = window.scrollY; } });
   var SORTS = [['edp2_fu', 'class, then typing score'], ['edp2_fu_s', 'typing score, high first'], ['edp2_salt_z', 'redshift, low first'],
     ['edp2_fu_snr', 'peak S/N, high first']];
 
@@ -66,7 +67,7 @@
       '<p class="lede">' + U.fint(m.n) + ' candidates from the December 2026 follow-up with the full DP2 release, sorted into samples for spectroscopic follow-up. ' +
       'The samples rest on light curves, an image check and host redshifts. They are priorities, not classifications. <a href="#/about">How the samples are set</a>.</p></header>' +
       '<nav class="smp-tabs" id="smp-tabs" aria-label="Samples">' + G.levels.map(tabHtml).join('') + '</nav>' +
-      '<section id="smp-panel" aria-live="off"></section>' + moreHtml() + '</div>';
+      '<section id="smp-panel" aria-live="off"></section>' + sky.html() + moreHtml() + '</div>';
     root.addEventListener('click', onClick);
     root.addEventListener('change', function (e) {
       if (e.target.id !== 'smp-sort') return;
@@ -110,16 +111,8 @@
       '<a class="btn" id="smp-table" href="#/explore?' + esc(query(s)) + '">' + U.icon('columns', 1.8) + 'Open as a table</a></span></div>' +
       '<div class="smp-key"><span class="legend">' + BANDS.map(function (b) { return '<span class="li"><span class="dot" style="background:' + U.famColor(b) + '"></span>' + b + '</span>'; }).join('') + '</span>' +
       '<span class="muted">Nightly DP2 forced flux minus the fitted baseline, with the SALT3 model. × was clipped by the fit. Points with errors above half the model peak are not drawn. Days count from peak.</span></div>' +
-      '<div class="smp-grid" id="smp-grid"></div><div class="pager smp-pager" id="smp-pager"></div>' +
-      '<section class="section" aria-labelledby="smp-sky-h"><div class="section-head"><h2 id="smp-sky-h">On the sky</h2></div><div class="card map-card"><div class="map-head"><div class="legend">' +
-      '<span class="li"><span class="dot" style="background:var(--dot-data)"></span>This sample · ' + U.fint(s.rows.length) + '</span>' +
-      (G.all.length > s.rows.length ? '<span class="li"><span class="dot" style="background:var(--dot-none)"></span>Rest of the list · ' + U.fint(G.all.length - s.rows.length) + '</span>' : '') +
-      '</div><span class="muted" style="font-size:12px">RA 0h at centre · dotted line: Galactic plane</span></div><div class="skymap" id="smp-sky" role="img" aria-label="Sky map of the sample"><div class="sk"></div></div></div></section>';
+      '<div class="smp-grid" id="smp-grid"></div><div class="pager smp-pager" id="smp-pager"></div>';
     drawZ(); drawXC(); renderGallery();
-    X.ensurePlotly().then(drawSky).catch(function () {
-      var el = $('#smp-sky');
-      if (el) el.innerHTML = '<div class="lc-msg">The sky map needs Plotly from cdn.jsdelivr.net, which did not load.</div>';
-    });
   }
   function factsHtml(rows) {
     var n = rows.length, cnt = function (f) { return rows.filter(f).length; };
@@ -194,11 +187,17 @@
     svg.onmouseleave = function () { U.hover.hide(); };
     svg.onclick = function (e) { var p = near(e); if (p) open(p[2]); };
   }
-  function drawSky() {
-    if (!window.Plotly || !$('#smp-sky') || S.view !== 'home') return;
-    var on = new Set(G.cur.rows), rest = G.all.filter(function (i) { return !on.has(i); });
-    X.skyMap($('#smp-sky'), [{ idx: rest, dot: '--dot-none', size: 4, opacity: 0.9 }, { idx: G.cur.rows, dot: '--dot-data', size: X.skySize(G.cur.rows.length), opacity: 0.92 }]);
-    G.map = true;
+  // The sky card is the TNS page's, with two chips that follow the chosen sample
+  function sampleName(s) { return s.cls === 'core' ? 'P1 core' : s.cls ? s.cls + (G.byLevel[s.cls] ? ' · September' : '') : s.level; }
+  function skyChips() {
+    var s = G.cur, on = {}, core = s.cls === 'core', mine = s.cls && !core ? [s.cls] : G.classes[s.level];
+    s.rows.forEach(function (i) { on[i] = true; });
+    var fu = function (cs) { return cs.map(function (c) { return ['fu', c]; }); };
+    var every = [].concat.apply([], G.levels.map(function (l) { return G.classes[l]; }));
+    return [{ id: 'smp', label: 'This sample: ' + sampleName(s), priv: true, tip: 'The candidates chosen above', test: function (i) { return on[i] === true; },
+      p: (core ? [['fucore', '1']] : []).concat(fu(mine)) },
+    { id: 'smprest', label: 'Rest of the list', priv: true, tip: 'Follow-up candidates outside this sample', test: function (i) { return !on[i] && !!X.fuLevel(X.fuClass(i)); },
+      p: core ? [['fucore', '0']].concat(fu(every)) : fu(every.filter(function (c) { return mine.indexOf(c) < 0; })) }];
   }
 
   // ------------------------------------------------------------------ gallery
@@ -319,7 +318,7 @@
   var onResize = U.debounce(function () { if (S.view === 'home' && G.cur) { drawZ(); drawXC(); } }, 150);
   window.addEventListener('resize', onResize);
 
-  X.samples = { resolve: function (a) { if (!G.built) build(); return resolve(a); }, query: query, lcSvg: lcSvg, card: cardHtml, state: G, tab: tabHtml };   // for build/test_followup_ui.js
+  X.samples = { resolve: function (a) { if (!G.built) build(); return resolve(a); }, query: query, lcSvg: lcSvg, card: cardHtml, state: G, tab: tabHtml, sky: sky };   // for build/test_followup_ui.js
   X.views.home = {
     show: function (arg, prev) {
       if (!X.hasSamples()) { X.tnsHome.show(); return false; }
@@ -327,10 +326,11 @@
       if (!G.built) build();
       if (!$('#smp-tabs')) render();
       var s = resolve(arg), same = G.cur && G.cur.key === s.key;
-      if (!same) { G.cur = s; G.page = 0; G.y = null; panel(); } else if (window.Plotly && G.map) window.Plotly.Plots.resize($('#smp-sky'));
+      if (!same) { G.cur = s; G.page = 0; G.y = null; panel(); if (G.mounted) sky.refresh(); else { G.mounted = true; sky.mount(); } }
+      sky.resize();
       if (same && prev === 'object' && G.y != null) { window.scrollTo(0, G.y); return true; }     // the router must not scroll to the top
       return false;
     },
-    onTheme: function () { if (!X.hasSamples()) X.tnsHome.onTheme(); else if (G.cur) panel(); }
+    onTheme: function () { if (!X.hasSamples()) X.tnsHome.onTheme(); else if (G.cur) { panel(); sky.onTheme(); } }
   };
 })();
