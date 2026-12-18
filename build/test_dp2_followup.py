@@ -1,0 +1,274 @@
+#!/usr/bin/env python3
+"""Tests for the team-only DP2 follow-up layer (build/dp2_followup.py; needs pandas, pyarrow).
+
+Synthetic rows in a temporary directory only; the real export is not read and nothing is encrypted.
+
+    ~/.venvs/debass_py313/bin/python build/test_dp2_followup.py [-q]
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import dp2_followup as FU  # noqa: E402
+import dp2_salt as D  # noqa: E402
+
+ID = {k: f"77100000000000{n:04d}" for n, k in enumerate(["sept_tns", "sept_dp2", "new_free", "new_taken", "new_none", "nofit"])}
+
+
+def list_row(key, cls, in_sept, fit="v11", **over):
+    r = {"diaObjectId": ID[key], "ra": 10.0, "dec": -40.0, "ebv": 0.01, "in_sept": in_sept, "cls": cls, "core": cls == "P1a",
+         "origin": "list" if in_sept else "research", "nid": None if in_sept else "N001", "fit": fit,
+         "z": 0.3, "z_err": 0.02, "t0": 60800.0, "t0_err": 0.5, "x1": 0.1, "x1_err": 0.3, "c": -0.02, "c_err": 0.03,
+         "x0": 1.2e-5, "mB": 21.0, "mB_err": 0.05, "rchi2": 1.1, "dof": 40, "n_nights": 20, "n_sig5": 8,
+         "specz": None, "specz_public": None, "specz_src": None, "specz_tier": None, "S": 12.0, "S_sp": None,
+         "cc_type": "IIP", "img": "clean", "z_alt": None, "flags": None, "recheck": None, "note": None, "snr_max": 40.0,
+         "dmu": 0.1, "tns_name": None, "tns_type": None, "spec_type": None}
+    r.update(over)
+    return r
+
+
+def write_export(d: Path, rows, meta=None, readme="Audit: AUDIT PASS\n"):
+    L = pd.DataFrame(rows)
+    L.to_parquet(d / "list.parquet")
+    lc = []
+    for r in rows:
+        if r["fit"] is None and r["diaObjectId"] == ID["nofit"]:
+            continue
+        for k in range(6):
+            lc.append({"diaObjectId": r["diaObjectId"], "mjd": 60790.0 + 3 * k, "band": "ri"[k % 2], "flux": 1000.0 * (k + 1),
+                       "flux_err": 50.0, "n": 2, "used": k != 3})
+    pd.DataFrame(lc).to_parquet(d / "lc.parquet")
+    mo = [{"diaObjectId": r["diaObjectId"], "band": b, "mjd": 60780.0 + t, "flux_sn": 100.0 * t, "baseline": 5.0}
+          for r in rows if r["fit"] for b in "ri" for t in range(6)]
+    pd.DataFrame(mo).to_parquet(d / "model.parquet")
+    ov = pd.DataFrame([
+        {"diaObjectId": ID["new_free"], "tns_name": "2025free", "tns_prefix": "SN", "tns_sep": 0.2, "tns_type": "SN Ia", "site_name": "2025free"},
+        {"diaObjectId": ID["new_taken"], "tns_name": "2025took", "tns_prefix": "AT", "tns_sep": 0.4, "tns_type": None, "site_name": "2025took"},
+    ])
+    ov.to_parquet(d / "overlap.parquet")
+    if meta is None:
+        meta = {"date": "2026-12-18", "n": len(L), "by_cls": L["cls"].value_counts().to_dict()}
+    (d / "meta.json").write_text(json.dumps(meta))
+    (d / "README.md").write_text(readme)
+
+
+def salt_fixture():
+    """Two September candidates: one on TNS row 2025sept (which also holds 2025took), one on a DP2 row."""
+    c = pd.DataFrame({"diaObjectId": [ID["sept_tns"], ID["sept_dp2"], "771000000000009999"],
+                      "row_name": ["2025took", ID["sept_dp2"], "771000000000009999"],
+                      "site_name": ["2025took", None, None]})
+    return {"c": c}
+
+
+class FollowupBase(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.d = Path(self.tmp.name)
+        self.old = FU.DIR
+        FU.DIR = self.d
+        self.rows = [
+            list_row("sept_tns", "P1a", True, fit="v10"),
+            list_row("sept_dp2", "P3", True, fit="v11_specz", specz=0.31, specz_public=False, specz_src="SURVEY X (not public)",
+                     specz_tier="S1", S_sp=9.0, flags="peak_fit_only;large_offset"),
+            list_row("new_free", "NP1b", False),
+            list_row("new_taken", "NP2", False, specz=0.2, specz_public=True, specz_src="OzDES", specz_tier="S2",
+                     spec_type="Ia (probable)", recheck="host z disagrees with the light curve (SURVEY X spectrum, not public)"),
+            list_row("new_none", "Nhold", False, origin="private_z", nid="D001"),
+            list_row("nofit", "NP4", False, fit=None, origin="deep", nid="F001"),
+        ]
+
+    def tearDown(self):
+        FU.DIR = self.old
+        self.tmp.cleanup()
+
+    def load(self, rows=None, **kw):
+        write_export(self.d, self.rows if rows is None else rows, **kw)
+        return FU.load(salt_fixture(), ["2025free", "2025took", "2025other"])
+
+
+class Status(FollowupBase):
+    def test_needs_all_files_and_a_passed_audit(self):
+        self.assertFalse(FU.available())
+        write_export(self.d, self.rows)
+        self.assertTrue(FU.available())
+        (self.d / "README.md").write_text("audit pending\n")
+        self.assertFalse(FU.available())
+        (self.d / "README.md").write_text("AUDIT PASS earlier; now the audit failed\n")
+        self.assertFalse(FU.available())
+        (self.d / "README.md").write_text("The audit passed (audit.py exit 0).\n")
+        self.assertTrue(FU.available())
+        (self.d / "lc.parquet").unlink()
+        self.assertFalse(FU.available())
+
+    def test_classes_and_levels(self):
+        self.assertEqual([FU.level(c) for c in ["P1a", "NP1b", "P2", "NP3", "P4", "hold", "Nhold"]], ["P1", "P1", "P2", "P3", "P4", "hold", "hold"])
+        self.assertIsNone(FU.level("P5"))
+        self.assertEqual(sorted(["Nhold", "P2", "NP1b", "P1u", "P1a", "hold"], key=FU.class_key), ["P1a", "P1u", "NP1b", "P2", "hold", "Nhold"])
+
+
+class Placement(FollowupBase):
+    def test_rows(self):
+        F = self.load()
+        L = F["L"].set_index("diaObjectId")
+        self.assertEqual(L.at[ID["sept_tns"], "row"], "2025took")       # September row kept
+        self.assertTrue(L.at[ID["sept_tns"], "on_tns"])
+        self.assertEqual(L.at[ID["sept_dp2"], "row"], ID["sept_dp2"])
+        self.assertFalse(L.at[ID["sept_dp2"], "new_row"])
+        self.assertEqual(L.at[ID["new_free"], "row"], "2025free")       # a free TNS row
+        self.assertTrue(L.at[ID["new_free"], "on_tns"])
+        self.assertTrue(L.at[ID["new_taken"], "new_row"])               # its TNS row holds a September candidate
+        self.assertEqual(F["tns"][ID["new_taken"]][:2], ("AT 2025took", 0.4))
+        self.assertTrue(L.at[ID["new_none"], "new_row"])
+        m = FU.meta(F)
+        self.assertEqual((m["n"], m["n_new"], m["n_on_tns"], m["n_new_tns"], m["n_new_rows"], m["n_with_fit"]), (6, 4, 2, 1, 3, 5))
+        self.assertEqual((m["n_specz"], m["n_specz_public"], m["n_specz_private"], m["n_fixed_private"]), (2, 1, 1, 1))
+        self.assertEqual(m["by_level"], {"P1": 2, "P2": 1, "P3": 1, "P4": 1, "hold": 1})
+        self.assertEqual(m["classes"][:2], ["P1a", "NP1b"])
+        self.assertNotIn("n_left_out", m)
+        self.assertEqual((m["n_sptype"], m["sptype_src"]), (1, FU.DEFAULT_SPTYPE_SRC))        # meta.json has no label
+        F = self.load(meta={"n": 6, "sptype_src": "SURVEY X spectrum (not public)"})
+        self.assertEqual(FU.meta(F)["sptype_src"], "SURVEY X spectrum (not public)")              # the label comes with the data
+        self.assertIn(ID["sept_dp2"], F["ids"])
+
+    def test_lightcurve_notes_mark_clipped_points(self):
+        F = self.load()
+        x = F["lcs"][ID["sept_tns"]]["x"]
+        self.assertEqual(x[0], "n=2")
+        self.assertEqual(x[3], "n=2; " + FU.NOT_USED)
+        self.assertEqual(sum(FU.NOT_USED in s for s in x), 1)
+        self.assertNotIn(ID["nofit"], F["lcs"])
+        self.assertEqual(F["first"][ID["sept_tns"]], 60790.0)
+
+
+class Columns(FollowupBase):
+    def frame(self, F, names):
+        cols = ["name", *D.SALT_COLS, *FU.NIGHT_COLS]
+        return pd.DataFrame([{c: (n if c == "name" else (99.0 if c == "edp2_salt_z" else None)) for c in cols} for n in names])
+
+    def test_apply_rows(self):
+        F = self.load()
+        f = self.frame(F, ["2025took", "2025other", ID["nofit"], ID["sept_dp2"]])
+        self.assertEqual(FU.apply_rows(F, f), 3)
+        f = f.set_index("name")
+        self.assertEqual(f.at["2025took", "edp2_fu"], "P1a")
+        self.assertEqual(f.at["2025took", "edp2_salt_z"], 0.3)
+        self.assertEqual(f.at["2025took", "n_edp2_night"], 6)
+        self.assertEqual(f.at["2025other", "edp2_salt_z"], 99.0)            # off the list: unchanged
+        self.assertIsNone(f.at["2025other", "edp2_fu"])
+        self.assertIsNone(f.at[ID["nofit"], "edp2_salt_z"])                 # no fit, no SALT numbers
+        self.assertIsNone(f.at[ID["nofit"], "edp2_salt_x0"])
+        self.assertEqual(f.at[ID["nofit"], "edp2_fu_lvl"], "P4")
+        self.assertIs(f.at[ID["sept_dp2"], "edp2_fu_szpub"], False)
+        self.assertEqual(f.at[ID["sept_dp2"], "edp2_fu_fit"], "v11_specz")
+        self.assertEqual(f.at[ID["sept_dp2"], "edp2_salt_id"], ID["sept_dp2"])
+        self.assertIsNone(f.at["2025took", "edp2_fu_sptype"])
+
+    def test_spec_type_with_and_without_the_column(self):
+        F = self.load()
+        r = F["L"].set_index("diaObjectId").loc[ID["new_taken"]].to_dict()
+        r["diaObjectId"] = ID["new_taken"]
+        v = FU.fu_values(r)
+        self.assertEqual(v["edp2_fu_sptype"], "Ia (probable)")
+        self.assertTrue(v["edp2_fu_recheck"].endswith("(SURVEY X spectrum, not public)"))
+        FU.guard_text(pd.DataFrame({"x": [FU.DEFAULT_SPTYPE_SRC, *FU.SPTYPES]}), "test")     # allowed strings pass
+        rows = [{k: v for k, v in r0.items() if k != "spec_type"} for r0 in self.rows]   # an older export
+        F = self.load(rows)
+        self.assertTrue(F["L"]["spec_type"].isna().all())
+        self.assertEqual(FU.meta(F)["n_sptype"], 0)
+
+    def test_extra_rows_and_shards(self):
+        F = self.load()
+        self.assertEqual(list(FU.extra_rows(F, 199)["shard"]), [D.XSHARD_BASE + 1, D.XSHARD_BASE + 2, D.XSHARD_BASE + 2])  # rows 199-201
+        x = FU.extra_rows(F, 150)
+        self.assertEqual(list(x["name"]), sorted([ID["new_taken"], ID["new_none"], ID["nofit"]]))
+        self.assertEqual(list(x["shard"]), [D.XSHARD_BASE + 1] * 3)
+        self.assertEqual(x.set_index("name").at[ID["new_taken"], "edp2_salt_tns"], "AT 2025took")
+        self.assertTrue(pd.isna(x.set_index("name").at[ID["nofit"], "disc_mjd"]))
+        cat_shard = pd.Series({"2025took": 3, "2025free": 4})
+        x_shard = pd.Series({ID["sept_dp2"]: D.XSHARD_BASE, **dict(zip(x["name"], x["shard"]))})
+        tns_sh = {3: {"2025took": {"edp2_dia": {}, "edp2_salt": {"old": 1}}}}
+        xsh = {0: {ID["sept_dp2"]: {"edp2_night": {"old": 1}, "edp2_salt": {"old": 1}}}}
+        FU.apply_shards(F, tns_sh, xsh, cat_shard, x_shard)
+        self.assertEqual(sorted(xsh), [0, 1])
+        self.assertNotEqual(tns_sh[3]["2025took"]["edp2_salt"], {"old": 1})
+        self.assertIn("edp2_dia", tns_sh[3]["2025took"])
+        self.assertIn("edp2_night", tns_sh[4]["2025free"])
+        self.assertNotIn("old", xsh[0][ID["sept_dp2"]]["edp2_night"])
+        self.assertNotIn(ID["nofit"], xsh[1])                               # no points and no model: no entry
+        self.assertEqual(set(xsh[1][ID["new_none"]]), {"edp2_night", "edp2_salt"})
+
+
+class Refusals(FollowupBase):
+    def test_untranslated_text(self):
+        self.rows[0]["note"] = "\u91cd\u641c"
+        with self.assertRaises(SystemExit):
+            self.load()
+
+    def test_banned_words_by_hash(self):
+        word = "zzplaceholderzz"
+        old = set(FU._REDUCTION_WORDS)
+        FU._REDUCTION_WORDS.add(hashlib.sha256(word.encode()).hexdigest())
+        try:
+            self.rows[1]["note"] = f"redshift from {word.upper()} run"
+            with self.assertRaises(SystemExit) as e:
+                self.load()
+            self.assertNotIn(word, str(e.exception).lower())                # the message names the column only
+            with self.assertRaises(SystemExit):                             # a reduction word is refused in a label too
+                FU.guard_text(pd.DataFrame({"x": [f"{word} (not public)"]}), "test")
+        finally:
+            FU._REDUCTION_WORDS.clear()
+            FU._REDUCTION_WORDS.update(old)
+
+    def test_source_words_only_inside_a_label(self):
+        word = "zzsourcezz"
+        old = set(FU._SOURCE_WORDS)
+        FU._SOURCE_WORDS.add(hashlib.sha256(word.encode()).hexdigest())
+        try:
+            g = lambda v: FU.guard_text(pd.DataFrame({"x": [v]}), "test")     # noqa: E731
+            g(f"PROG {word} (not public)")                                  # a source label: generic suffix rule
+            g(f"host z disagrees (PROG {word} spectrum, not public)")
+            with self.assertRaises(SystemExit):
+                g(f"redshift from {word}")
+        finally:
+            FU._SOURCE_WORDS.clear()
+            FU._SOURCE_WORDS.update(old)
+
+    def test_label_must_agree_with_specz_public(self):
+        self.rows[1]["specz_public"] = True                                 # label says "(not public)"
+        with self.assertRaises(SystemExit):
+            self.load()
+
+    def test_float_ids_and_unknown_values(self):
+        rows = [dict(r) for r in self.rows]
+        rows[2]["cls"] = "P9"
+        with self.assertRaises(SystemExit):
+            self.load(rows)
+        rows = [dict(r) for r in self.rows]
+        rows[2]["origin"] = "elsewhere"
+        with self.assertRaises(SystemExit):
+            self.load(rows)
+        write_export(self.d, self.rows)
+        L = pd.read_parquet(self.d / "list.parquet")
+        L["diaObjectId"] = L["diaObjectId"].astype(np.float64)
+        L.to_parquet(self.d / "list.parquet")
+        with self.assertRaises(SystemExit):
+            FU.read_list()
+
+    def test_meta_mismatch(self):
+        with self.assertRaises(SystemExit):
+            self.load(meta={"n": 7})
+        with self.assertRaises(SystemExit):
+            self.load(meta={"n": 6, "by_cls": {"P1a": 6}})
+
+
+if __name__ == "__main__":
+    unittest.main()

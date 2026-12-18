@@ -9,8 +9,9 @@
  * old keys. It all fails closed: on any error the key is forgotten and the site stays (or
  * becomes) public, with a short notice.
  *
- * The payload may add rows of its own ("extra": the DP2 SALT candidates with no TNS object here, build/dp2_salt.py);
- * their lightcurves are in data/edp2/xNNN.js (catalogue shard K.XSHARD_BASE + NNN).
+ * The payload may add rows of its own ("extra": the DP2 SALT candidates with no TNS object here, build/dp2_salt.py,
+ * and new events of their December follow-up, build/dp2_followup.py); their lightcurves are in data/edp2/xNNN.js
+ * (catalogue shard K.XSHARD_BASE + NNN). "followup" carries the follow-up counts (meta.followup).
  *
  * X.team: ready (Promise of the decrypted catalogue payload, or null), apply(catalog, payload),
  * shard(n), mergeShard(pub, enc), initUi(), openDialog(), unlocked.
@@ -220,6 +221,7 @@
       d.meta.team = true;
       if (Array.isArray(p.notes)) d.meta.notes = p.notes;
       if (p.salt && typeof p.salt === 'object') d.meta.salt = p.salt;
+      if (p.followup && typeof p.followup === 'object') d.meta.followup = p.followup;   // build/dp2_followup.py
       if (p.host_photoz) S.hostPhotozTeam = p.host_photoz;
       if (U.isNum(p.match_radius_arcsec)) d.meta.match_radius_arcsec = p.match_radius_arcsec;
       T.unlocked = true;

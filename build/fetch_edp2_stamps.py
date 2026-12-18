@@ -27,7 +27,11 @@ Usage:
   python build/fetch_edp2_stamps.py --limit 20
   python build/fetch_edp2_stamps.py --fix-clipped     refetch clipped cutouts saved without cx, cy
   python build/fetch_edp2_stamps.py --scope salt      DP2 SALT-pass candidates not in the catalogue
-                                                      (PRIVATE/dp2_salt, strict tier first; name = diaObjectId)
+                                                      (PRIVATE/dp2_salt, strict tier first; name = diaObjectId),
+                                                      then the new rows of the December follow-up list
+                                                      (PRIVATE/dp2_followup, build/dp2_followup.py) if it is there
+  python build/fetch_edp2_stamps.py --scope followup  only those new follow-up rows
+Only missing <name>_<band>.npz files are fetched, so a rerun after new rows arrive costs just those cutouts.
 """
 from __future__ import annotations
 
@@ -200,13 +204,34 @@ def needs_fix(path: Path) -> bool:
         return True
 
 
-def salt_targets() -> pd.DataFrame:
-    """DP2-only SALT candidates (build/dp2_salt.py inputs) with their coadd patch, strict tier first."""
+def followup_targets() -> pd.DataFrame:
+    """New rows of the December follow-up list (rows of their own on the site; build/dp2_followup.py), by class.
+
+    Empty when PRIVATE/dp2_followup is absent or incomplete. Follow-up events that sit on a TNS row use that
+    row's stamps (scopes matched / coadd), and September candidates are covered by salt_targets()."""
+    import dp2_followup as FU  # noqa: PLC0415
+    import dp2_salt as D  # noqa: PLC0415
+    if not FU.available():
+        return pd.DataFrame(columns=["diaObjectId", "ra", "dec"])
+    fu = FU.load(D.load(), C.load_targets()["name"])
+    L = fu["L"]
+    return L.loc[L["new_row"], ["diaObjectId", "ra", "dec"]].reset_index(drop=True)
+
+
+def salt_targets(followup: str = "also") -> pd.DataFrame:
+    """DP2-only SALT candidates (build/dp2_salt.py inputs) with their coadd patch, strict tier first; then (followup
+    "also") the new follow-up rows, or (followup "only") just those."""
     import fetch_edp2_coadd as FC  # noqa: PLC0415
     c = pd.read_parquet(C.PRIVATE / "dp2_salt/cands.parquet")
     o = pd.read_parquet(C.PRIVATE / "dp2_salt/overlap.parquet")
     c = c[~c["diaObjectId"].isin(o.loc[o["site_name"].notna(), "diaObjectId"])]
     c = c.assign(_t=c["tier_site"].map({"strict": 0, "good": 1, "broad": 2})).sort_values(["_t", "diaObjectId"])
+    c = c[["diaObjectId", "ra", "dec"]]
+    if followup in ("also", "only"):
+        f = followup_targets()
+        f = f[~f["diaObjectId"].isin(c["diaObjectId"])]
+        log(f"{len(f):,} new rows of the December follow-up list")
+        c = f if followup == "only" else pd.concat([c, f], ignore_index=True) if len(f) else c
     p = pd.read_parquet(FC.PATCHES)
     hits = FC.contains(p, c["ra"].to_numpy(float), c["dec"].to_numpy(float))
     patch = [f"{int(p['lsst_tract'].iat[h[0]])}.{int(p['lsst_patch'].iat[h[0]])}" if h else None for h in hits]
@@ -215,8 +240,8 @@ def salt_targets() -> pd.DataFrame:
 
 
 def jobs_for(scope: str, limit: int | None, token: str, tap_sync, fix: bool = False) -> list[tuple]:
-    if scope == "salt":
-        df = salt_targets()
+    if scope in ("salt", "followup"):
+        df = salt_targets("only" if scope == "followup" else "also")
         if limit:
             df = df.head(limit)
         return _jobs(df, scope, token, tap_sync, fix)
@@ -254,7 +279,7 @@ def _jobs(df: pd.DataFrame, scope: str, token: str, tap_sync, fix: bool) -> list
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--scope", choices=["matched", "coadd", "salt"], default="matched")
+    ap.add_argument("--scope", choices=["matched", "coadd", "salt", "followup"], default="matched")
     ap.add_argument("--limit", type=int, default=None)
     ap.add_argument("--fix-clipped", action="store_true", help="refetch clipped cutouts saved without a target position")
     a = ap.parse_args()

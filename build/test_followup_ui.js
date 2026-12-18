@@ -1,0 +1,144 @@
+/* DP2 follow-up on the site (team layer): filters, deep links, sorting, the non-public redshift switch
+ * (K.FU_PRIVATE_Z_IN_TABLES, both settings) and the object, Home and About renderers.
+ * Synthetic rows only; no browser, no real data, no credentials.   node build/test_followup_ui.js */
+const fs = require('fs');
+const path = require('path');
+const vm = require('vm');
+const assert = require('assert');
+const docs = path.join(__dirname, '../docs');
+
+function load(files) {
+  const el = () => ({ innerHTML: '', textContent: '', hidden: false, style: {}, setAttribute() {}, appendChild() {}, addEventListener() {},
+    classList: { add() {}, toggle() {}, remove() {} }, querySelector: () => null });
+  const views = {};
+  const document = { head: el(), body: el(), documentElement: el(), readyState: 'complete', createElement: el, addEventListener() {},
+    getElementById: id => (views[id] = views[id] || el()), querySelector: () => null, querySelectorAll: () => [] };
+  const window = { addEventListener() {}, location: { hash: '' }, matchMedia: null, TNSX: {} };
+  window.window = window;
+  const ctx = vm.createContext({ window, document, navigator: { platform: 'test' }, location: window.location, URLSearchParams, Map, Set,
+    console, setTimeout, clearTimeout, getComputedStyle: () => ({ getPropertyValue: () => '' }) });
+  files.forEach(f => vm.runInContext(fs.readFileSync(path.join(docs, f), 'utf8'), ctx, { filename: f }));
+  return { X: window.TNSXApp, views };
+}
+
+const cols = ['name', 'prefix', 'ra', 'dec', 'type', 'z', 'group', 'disc_mjd', 'disc_mag', 'internal', 'region', 'shard', 'edp2_id', 'edp2_sep',
+  'edp2_salt', 'edp2_salt_z', 'edp2_salt_zerr', 'edp2_salt_x1', 'edp2_salt_c', 'edp2_salt_dmu', 'edp2_salt_iac', 'edp2_salt_tns', 'edp2_salt_tnssep', 'edp2_salt_tnstype',
+  'edp2_fu', 'edp2_fu_lvl', 'edp2_fu_core', 'edp2_fu_orig', 'edp2_fu_nid', 'edp2_fu_id', 'edp2_fu_fit', 'edp2_fu_s', 'edp2_fu_ssp', 'edp2_fu_cc', 'edp2_fu_img',
+  'edp2_fu_specz', 'edp2_fu_szpub', 'edp2_fu_szsrc', 'edp2_fu_sztier', 'edp2_fu_zalt', 'edp2_fu_flags', 'edp2_fu_recheck', 'edp2_fu_note', 'edp2_fu_snr',
+  'edp2_fu_sptype'];
+function row(o) { return cols.map(c => (c in o ? o[c] : null)); }
+const base = { prefix: 'SN', ra: 10, dec: -40, type: 'SN Ia', group: 'G', disc_mjd: 60800, disc_mag: 20, region: 'WFD', shard: 0 };
+const PRIV_Z = 0.31234, PRIV_SRC = 'SURVEY X (not public)';
+const rows = [
+  row({ ...base, name: '2025aa', z: 0.05, edp2_salt: 'strict', edp2_salt_z: 0.06, edp2_fu: 'P1a', edp2_fu_lvl: 'P1', edp2_fu_core: true, edp2_fu_orig: 'list',
+    edp2_fu_fit: 'v10', edp2_fu_s: 40.2, edp2_fu_cc: 'Ib', edp2_fu_img: 'clean', edp2_fu_specz: 0.0512, edp2_fu_szpub: true, edp2_fu_szsrc: 'OzDES', edp2_fu_sztier: 'S1' }),
+  row({ ...base, name: '2025ab', edp2_fu: 'NP1b', edp2_fu_lvl: 'P1', edp2_fu_core: false, edp2_fu_orig: 'known_z', edp2_fu_nid: 'E001', edp2_fu_fit: null, edp2_fu_s: 5.5 }),
+  row({ ...base, name: '2025ac', type: null, edp2_salt: 'good', edp2_salt_z: 0.4 }),                                   // September only
+  row({ ...base, name: '2025ad', type: null }),                                                                        // not a candidate
+  row({ ...base, name: '771000000000000001', prefix: 'DP2', type: null, shard: 10000, edp2_id: '771000000000000001', edp2_salt: 'broad', edp2_salt_z: PRIV_Z,
+    edp2_fu: 'P3', edp2_fu_lvl: 'P3', edp2_fu_core: false, edp2_fu_orig: 'extended', edp2_fu_fit: 'v11_specz', edp2_fu_s: 9.1, edp2_fu_ssp: 12.0,
+    edp2_fu_specz: PRIV_Z, edp2_fu_szpub: false, edp2_fu_szsrc: PRIV_SRC, edp2_fu_sztier: 'S1', edp2_fu_flags: 'peak_fit_only;large_offset', edp2_fu_recheck: 'two fits disagree',
+    edp2_fu_zalt: 0.6, edp2_fu_img: 'nuclear', edp2_fu_sptype: 'Ia (secure)' }),
+  row({ ...base, name: '771000000000000002', prefix: 'DP2', type: null, shard: 10000, edp2_id: '771000000000000002', edp2_salt_z: 0.2, edp2_salt_tns: 'AT 2025ad',
+    edp2_fu: 'Nhold', edp2_fu_lvl: 'hold', edp2_fu_orig: 'research', edp2_fu_nid: 'N007', edp2_fu_fit: 'v11', edp2_fu_s: 1.0, edp2_fu_specz: 0.25,
+    edp2_fu_szpub: false, edp2_fu_szsrc: PRIV_SRC }),       // non-public spec-z, but a free-z fit: its SALT z is not the spec-z
+];
+const meta = { mode: 'private', team: true, sources: {}, followup: { n: 4, by_level: { P1: 2, P2: 0, P3: 1, P4: 0, hold: 1 }, by_cls: { P1a: 1, NP1b: 1, P3: 1, Nhold: 1 },
+  classes: ['P1a', 'NP1b', 'P3', 'Nhold'], n_core: 1, n_core_p1: 1, n_new: 2, n_specz: 3, n_specz_public: 1, n_specz_private: 2, n_on_tns: 2, n_new_rows: 1,
+  n_sptype: 1, sptype_src: 'SURVEY X spectrum (not public)', s_pass: 2.79, s_sp_pass: 6.38 } };
+
+function setup(inTables) {
+  const app = load(['app.js', 'filters.js', 'object.js', 'home.js', 'about.js']);
+  const X = app.X, S = X.S;
+  X.K.FU_PRIVATE_Z_IN_TABLES = inTables;
+  S.meta = JSON.parse(JSON.stringify(meta)); S.cols = cols; S.rows = rows.map(r => r.slice()); S.N = rows.length; S.isPrivate = true; S.srcKeys = [];
+  cols.forEach((c, j) => { S.C[c] = j; });
+  rows.forEach((r, i) => { S.byName.set(String(r[0]), i); S.rids[i] = []; S.search[i] = '|' + r[0] + '|'; S.nameKey[i] = X.U.tnsNameKey(r[0]); });
+  S.nDp2Only = 2; S.nTns = 4;
+  X.F.init();
+  return { X, S, F: X.F, app };
+}
+function run(F, q) { F.state = F.fromParams(new URLSearchParams(q)); return F.evaluate(); }
+const names = (S, idx) => Array.from(idx, i => S.rows[i][0]);
+// values made in the vm context carry its Array prototype: compare plain copies
+const eq = (a, b, m) => assert.deepStrictEqual(JSON.parse(JSON.stringify(a)), b, m);
+
+// ---- the owner's setting (2026-12-18): non-public redshifts in tables
+assert.strictEqual(load(['app.js']).X.K.FU_PRIVATE_Z_IN_TABLES, true, 'switch is on in docs/app.js');
+
+// ---- helpers and the class facet
+let { X, S, F } = setup(false);
+assert.strictEqual(X.fuLevel('NP1b'), 'P1'); assert.strictEqual(X.fuLevel('Nhold'), 'hold'); assert.strictEqual(X.fuLevel('P2'), 'P2'); assert.strictEqual(X.fuLevel('x'), null);
+assert(X.fuRank('P1a') < X.fuRank('P1u') && X.fuRank('P1u') < X.fuRank('NP1b') && X.fuRank('NP1b') < X.fuRank('P2') && X.fuRank('P4') < X.fuRank('hold') && X.fuRank('hold') < X.fuRank('Nhold'));
+const fu = F.byId.fu;
+eq(fu.values.map(v => v.v), ['P1a', 'NP1b', 'P3', 'Nhold', '__none__'], 'classes in list order');
+eq(fu.values.filter(v => v.head).map(v => v.lvl), ['P1', 'P3', 'hold'], 'one heading per level');
+eq(F.fuByLevel.P1, ['P1a', 'NP1b']);
+eq(names(S, run(F, 'fu=P1a').result), ['2025aa'], 'deep link fu=P1a');
+eq(names(S, run(F, 'fu=P1a&fu=NP1b').result).sort(), ['2025aa', '2025ab'], 'a level is its classes');
+eq(names(S, run(F, 'fucore=1').result), ['2025aa'], 'core filter');
+eq(names(S, run(F, 'fuorig=extended').result), ['771000000000000001'], 'origin filter');
+assert.strictEqual(run(F, 'fu=__none__').result.length, 2, 'rows off the list');
+eq(names(S, run(F, 'sort=edp2_fu').result).slice(0, 4), ['2025aa', '2025ab', '771000000000000001', '771000000000000002'], 'class sort P1a first');
+eq(names(S, run(F, 'sort=edp2_fu_s').result).slice(0, 2), ['2025aa', '771000000000000001'], 'typing score sort, high first');
+eq(Array.from(F.toParams(F.fromParams(new URLSearchParams('fu=NP1b&fucore=0'))).entries()).filter(e => /^fu/.test(e[0])), [['fu', 'NP1b'], ['fucore', '0']], 'URL round trip');
+
+// ---- switch off (default): non-public redshifts stay out of tables, filters and sorting
+assert.strictEqual(X.K.FU_PRIVATE_Z_IN_TABLES, false);
+assert(X.hideSpecz(4) && X.hideSaltZ(4), 'fixed at a non-public z: both hidden');
+assert(X.hideSpecz(5) && !X.hideSaltZ(5), 'non-public spec-z, free-z fit: only the spec-z is hidden');
+assert(!X.hideSpecz(0) && !X.hideSaltZ(0));
+const sz = F.byId.sz;
+assert.strictEqual(sz.get(4), null, 'left out of the SALT-z histogram and filter');
+assert.strictEqual(sz.get(5), 0.2);
+assert(!names(S, run(F, 'sz=0.3..0.32').result).includes('771000000000000001'), 'a z range cannot reveal it');
+const zs = names(S, run(F, 'sort=edp2_salt_z&dir=asc').result);
+assert.strictEqual(zs[zs.length - 1] === '771000000000000001' || zs.indexOf('771000000000000001') > zs.indexOf('2025ac'), true, 'sorted with the empty values');
+const zz = names(S, run(F, 'sort=z&dir=desc').result);
+assert(zz.indexOf('771000000000000001') > zz.indexOf('771000000000000002'), 'redshift sort skips the hidden SALT z');
+assert(sz.bg.reduce((a, b) => a + b, 0) === 3, 'histogram counts only visible values');
+
+// ---- object page: values always shown, with the hint
+let card = X.objectCards.fu(4);
+assert(card.includes('0.3123') && card.includes(PRIV_SRC) && card.includes('not public, do not redistribute'), 'follow-up card shows the non-public z with its label');
+assert(card.includes('Typing score at the spectroscopic z') && card.includes('far from the chosen host') && card.includes('two fits disagree') && card.includes('Second possible redshift'));
+assert(card.includes('Near the host nucleus'));
+assert(card.includes('Type from a spectrum') && card.includes('Ia (secure)') && card.includes('SURVEY X spectrum (not public), do not redistribute'), 'type from a spectrum, label from meta');
+assert(card.includes('P3 · Silver reserve'), 'a spectrum type does not change the class shown');
+assert(!X.objectCards.fu(0).includes('Type from a spectrum'), 'no type, no fact');
+S.meta.followup.sptype_src = undefined;
+assert(X.objectCards.fu(4).includes('>spectrum (not public), do not redistribute'), 'neutral label when the data give none');
+S.meta.followup.sptype_src = 'SURVEY X spectrum (not public)';
+let salt = X.objectCards.salt(4);
+assert(salt.includes('fixed at the spectroscopic z') && salt.includes('0.3123') && salt.includes('not public'), 'SALT card names the fit and the hint');
+assert(salt.includes('never used to select'));
+assert.strictEqual(X.objectCards.salt(1), '', 'a list row without a fit has no SALT card');
+card = X.objectCards.fu(1);
+assert(card.includes('NP1b') && card.includes('no fit is shown'), 'fit-free card');
+card = X.objectCards.fu(0);
+assert(card.includes('OzDES') && !card.includes('not public'), 'public z has no hint');
+assert(X.objectCards.salt(2).includes('Tier <b>Good</b>'), 'September-only rows keep the old card');
+assert.strictEqual(X.objectCards.fu(2), '');
+const hero = X.objectCards.hero(4);
+assert(hero.includes('Follow-up P3') && hero.includes('not public'), 'DP2 hero pill and z');
+assert(X.objectCards.hero(5).includes('#/object/2025ad'), 'TNS object on this site links inside');
+assert(X.objectCards.hero(0).includes('Follow-up P1a') && !/edp2_fu/.test(X.objectCards.hero(0)), 'TNS hero: pill, no raw follow-up columns');
+
+// ---- Home and About
+const home = X.homeFuSection();
+assert(home.includes('fu=P1a&amp;fu=NP1b') && home.includes('Top priority') && !home.includes('undefined'), 'Home level cards link to their classes');
+const html1 = (function () { const a = setup(false); a.X.views.about.init(); return Object.values(a.app.views).map(e => e.innerHTML).join(''); })();
+assert(html1.includes('not classifications') && html1.includes('no AGN, TDE or SLSN') && html1.includes('never used to select'), 'About caveats');
+assert(html1.includes('2 that are not public') && html1.includes('must not be passed on') && html1.includes('show “on page”'), 'About: non-public count and the marker');
+assert(!/left out/i.test(html1) && !html1.includes('undefined'), 'nothing about left-out rows');
+assert(html1.includes('1 list event also has a type read from a spectrum of the supernova that is not public') && html1.includes('does not change the class'), 'About: spectrum types');
+assert(html1.includes('priorities for spectroscopic follow-up, not classifications'), 'About: priorities, not classifications');
+
+// ---- switch on: values everywhere
+({ X, S, F } = setup(true));
+assert(!X.hideSpecz(4) && !X.hideSaltZ(4));
+assert.strictEqual(F.byId.sz.get(4), PRIV_Z);
+eq(names(S, run(F, 'sz=0.3..0.32').result), ['771000000000000001'], 'filterable when the switch is on');
+const html2 = (function () { const a = setup(true); a.X.views.about.init(); return Object.values(a.app.views).map(e => e.innerHTML).join(''); })();
+assert(html2.includes('must not be passed on') && !html2.includes('show “on page”'));
+console.log('follow-up UI: facets, deep links, sorting, switch off and on, object cards, Home and About pass');

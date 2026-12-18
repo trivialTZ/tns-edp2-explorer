@@ -36,7 +36,7 @@
       stat(U.fint(S.nTns), 'Transients', span ? 'discovered ' + span : '') +
       stat(U.fint(srcN), 'Photometry sources', surveysPhrase().replace(/^./, function (c) { return c.toUpperCase(); })) +
       stat(U.fint(S.totalPoints), 'Photometry points', 'detections, forced photometry and limits') +
-      stat(U.fint(S.nTyped), 'Spectroscopically typed', pct + '% carry a TNS classification') + '</div>' + saltSection() +
+      stat(U.fint(S.nTyped), 'Spectroscopically typed', pct + '% carry a TNS classification') + '</div>' + fuSection() + saltSection() +
       '<section class="section" aria-labelledby="h-sky"><div class="section-head"><h2 id="h-sky">The sky</h2>' +
       '<p>Every transient on a Mollweide projection of the celestial sphere, east to the left. Narrow it by survey region or by what an object has; click a dot to open its lightcurve.</p></div>' +
       '<div class="card map-card"><div class="sky-tools" id="sky-tools"></div>' +
@@ -67,6 +67,33 @@
     drawLead();
     wireLead();
     H.rendered = true;
+  }
+  // Team only: the December follow-up of the DP2 candidates (build/dp2_followup.py), one card per level linking to Explore.
+  function fuSection() {
+    var m = S.meta.followup;
+    if (!m || !U.has('edp2_fu')) return '';
+    var per = {}, cls = {};
+    K.FU_LEVELS.forEach(function (l) { per[l] = [0, 0]; cls[l] = {}; });
+    for (var r = 0; r < S.N; r++) {
+      var c = X.fuClass(r), l = X.fuLevel(c);
+      if (!l) continue;
+      per[l][X.isDp2Only(r) ? 1 : 0]++;
+      cls[l][c] = (cls[l][c] || 0) + 1;
+    }
+    var card = function (l) {
+      var a = per[l], tot = (a[0] + a[1]) || 1, cs = Object.keys(cls[l]).sort(function (x, y) { return X.fuRank(x) - X.fuRank(y); });
+      var q = cs.map(function (c) { return 'fu=' + encodeURIComponent(c); }).join('&amp;');
+      return '<a class="card src-card salt-tier" href="#/explore?' + q + '"><div class="top"><b>' + esc(l) + ' · ' + esc(K.FU_LEVEL_LABEL[l]) + '</b></div>' +
+        '<div class="stat" style="padding:0"><div class="v">' + U.fint(a[0] + a[1]) + '</div></div><p class="muted" style="margin:0">' + esc(K.FU_LEVEL_SUB[l]) + '</p>' +
+        '<p class="fu-cls-list">' + cs.map(function (c) { return esc(c) + ' <b>' + U.fint(cls[l][c]) + '</b>'; }).join(' · ') + '</p>' +
+        '<div class="salt-bar" role="img" aria-label="' + a[0] + ' in the TNS list, ' + a[1] + ' DP2 only"><i style="width:' + (100 * a[0] / tot).toFixed(1) + '%"></i></div>' +
+        '<div class="salt-split"><span><b>' + U.fint(a[0]) + '</b> TNS</span><span><b>' + U.fint(a[1]) + '</b> DP2 only</span></div></a>';
+    };
+    return '<section class="section" aria-labelledby="h-fu"><div class="section-head"><h2 id="h-fu">DP2 follow-up priorities <span class="pill private" style="vertical-align:middle">team only</span></h2>' +
+      '<p>A December 2026 follow-up of the SALT candidates below with the full DP2 release ranks ' + U.fint(m.n) + ' events for spectroscopic follow-up. ' +
+      'The priorities rest on light curves, an image check and host redshifts; they are not classifications. ' + U.fint(m.n_core_p1 || m.n_core) + ' of the P1 events are <a href="#/explore?fucore=1">core</a>, ' +
+      'the cleanest set, and ' + U.fint(m.n_new) + ' events are new since September. <a href="#/about">How the classes are set</a>.</p></div>' +
+      '<div class="src-grid fu-grid">' + K.FU_LEVELS.filter(function (l) { return per[l][0] + per[l][1]; }).map(card).join('') + '</div></section>';
   }
   // Team only: the DP2 SALT-pass candidates (build/dp2_salt.py), with links to each nested tier in Explore.
   function saltSection() {
@@ -286,6 +313,13 @@
         { id: 'tns', label: 'In the TNS list', priv: true, test: function (i) { return !X.isDp2Only(i); }, p: [['pre', 'SN'], ['pre', 'AT']] },
         { id: 'notns', label: 'Not in TNS (DP2 only)', priv: true, test: X.isDp2Only, p: [['pre', 'DP2']] });
     }
+    if (team && U.has('edp2_fu')) {
+      // December follow-up: P1 (all four P1 classes) and the whole list
+      var p1 = (X.F.fuByLevel || {}).P1 || [];
+      d.push({ id: 'fuP1', label: 'Follow-up P1', priv: true, test: function (i) { return X.fuLevel(X.fuClass(i)) === 'P1'; }, p: p1.map(function (c) { return ['fu', c]; }) },
+        { id: 'fu', label: 'On the follow-up list', priv: true, test: function (i) { return !!X.fuClass(i); },
+          p: [].concat.apply([], K.FU_LEVELS.map(function (l) { return ((X.F.fuByLevel || {})[l] || []).map(function (c) { return ['fu', c]; }); })) });
+    }
     if (U.has('debass')) d.push({ id: 'debass', label: 'DEBASS target', test: function (i) { return !!U.V(i, 'debass'); }, p: [['debass', 'FINISHED'], ['debass', 'YES']] });
     d.push({ id: 'ia', label: 'SN Ia', test: function (i) { return U.classGroup(U.V(i, 'type')) === 'Ia'; }, p: [['cg', 'Ia']] });
     d.push({ id: 'lc', label: 'Lightcurve data', test: hasData, p: S.srcKeys.map(function (k) { return ['src', k]; }).concat([['srcmode', 'any']]) });
@@ -497,6 +531,7 @@
   var onResize = U.debounce(function () { if (S.view === 'home' && H.rendered) { drawHist(); drawLead(); } }, 150);
   window.addEventListener('resize', onResize);
 
+  X.homeFuSection = fuSection;      // for build/test_followup_ui.js
   X.views.home = {
     show: function () {
       document.title = 'TNS EDP2 Explorer';

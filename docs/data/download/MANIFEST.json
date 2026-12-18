@@ -1,8 +1,8 @@
 {
  "title": "TNS x EDP2 Explorer: bulk download",
  "site": "https://trivialtz.github.io/tns-edp2-explorer/",
- "version": "2026-10-08",
- "built": "2026-10-08T20:51:30+00:00",
+ "version": "2026-12-18",
+ "built": "2026-12-18T15:36:15+00:00",
  "mode": "public",
  "sources": {
   "lsst_alert": "LSST alerts (Fink)",

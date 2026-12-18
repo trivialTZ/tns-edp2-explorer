@@ -57,6 +57,44 @@
     // DP2 SALT-pass candidates (team only): nested SALT fit-quality tiers, strictest first. Not classifications.
     SALT_TIERS: ['strict', 'good', 'broad'],
     SALT_LABEL: { strict: 'Strict', good: 'Good', broad: 'Broad' },
+    // DP2 follow-up of those candidates (team only; build/dp2_followup.py): priorities for spectroscopic
+    // follow-up from light curves, an image check and host redshifts. Not classifications.
+    FU_LEVELS: ['P1', 'P2', 'P3', 'P4', 'hold'],
+    FU_LEVEL_LABEL: { P1: 'Top priority', P2: 'Recheck first', P3: 'Silver reserve', P4: 'Extended reserve', hold: 'Not recommended' },
+    FU_LEVEL_SUB: { P1: 'gold light curve, typing passed, list checks passed', P2: 'gold and typing passed, but a list check failed',
+      P3: 'silver light curve, same checks as P1', P4: 'extended standard of the v11 refit, typing passed', hold: 'typing failed or other evidence against a SN Ia' },
+    FU_CLASS: {
+      P1a: 'Top priority. Gold light curve, typing passed, and nothing questionable in the light curve, the typing or the images.',
+      P1b: 'Top priority. Gold light curve and typing passed, with a minor concern (see flags and notes).',
+      P1u: 'Top priority. Reached the gold level only after bad exposures were removed, after the v11 refit or at a fixed spectroscopic redshift.',
+      NP1a: 'Top priority, new event (not in the September list). Gold light curve and typing passed.',
+      NP1b: 'Top priority, new event (not in the September list), found by the December searches. Gold light curve and typing passed.',
+      P2: 'Recheck first. Gold light curve and typing passed, but one of the list checks failed (see the recheck reason).',
+      NP2: 'Recheck first, new event. Gold light curve and typing passed, but one of the list checks failed.',
+      P3: 'Silver reserve. Silver light curve; passes the same checks as P1.',
+      NP3: 'Silver reserve, new event. Silver light curve; passes the same checks as P1.',
+      P4: 'Extended reserve. Passes the extended standard of the v11 refit and the typing; a reserve, not a recommendation.',
+      NP4: 'Extended reserve, new event.',
+      hold: 'Not recommended. The typing did not pass, or other evidence speaks against a SN Ia (another spectroscopic type, a known star or quasar).',
+      Nhold: 'Not recommended, new event. The typing did not pass, other evidence speaks against a SN Ia, or the search’s control test failed.'
+    },
+    FU_ORIGIN: { list: 'September list', extended: 'September list, extended reserve', upgraded: 'September list, upgraded to gold',
+      research: 'v11 re-search of DP2', deep: 'Deep-field search for faint events', photoz: 'Re-search with a host photo-z prior',
+      known_z: 'Re-search at a known redshift', private_z: 'Re-search at redshifts that are not public' },
+    FU_FIT: { v10: 'V10 code, free redshift, bad exposures removed', v11: 'v11 code, free redshift',
+      v11_specz: 'v11 code, redshift fixed at the spectroscopic redshift', v11_photoz: 'v11 code, host photo-z as a redshift prior' },
+    FU_IMG: { clean: ['Clean', 'no problem seen in the DP2 images'], nuclear: ['Near the host nucleus', 'a hint only: about one real supernova in six gets this flag too'],
+      inconclusive: ['Inconclusive', 'usually too faint to test, not a pass'] },
+    FU_FLAG: { noise_scale_unavailable: 'too few nights away from the event to measure the noise scale', peak_fit_only: 'the peak is set by the fit, not by nights near peak',
+      native_coincidence_review: 'a DP2 coadd object within 0.3″ (it can be the supernova’s own light)', psf_coincident_faint: 'a faint point source within 0.5″ in Legacy Surveys',
+      large_offset: 'far from the chosen host (d_DLR > 4)', few_bands_peak: 'fewer than three bands detected near peak', variable_weak: 'a weak sign of variability away from the event',
+      peak_in_gap: 'the peak falls in a gap in the light curve', presn_point_source: 'a point source at this position before the event' },
+    FU_SZ_TIER: { S1: 'secure redshift', S2: 'lower-resolution or lower-grade spectrum', SN: 'redshift from the supernova spectrum' },
+    // ONE display switch for non-public spectroscopic redshifts (team layer only). false: tables, filters, sorting and
+    // CSV exports show a marker instead of a non-public spec-z and of the SALT z of a fit fixed at one, and leave those
+    // rows out of redshift histograms; object pages always show the values. true: they appear everywhere like any other.
+    // true is the owner's choice of 2026-12-18; false still works (build/test_followup_ui.js tests both).
+    FU_PRIVATE_Z_IN_TABLES: true,
     // Classifier calls (build/classifiers.py): I Ia, S SN other than Ia, N SN (subtype not given), O not SN, n not Ia.
     CALL_LABEL: { I: 'SN Ia', S: 'SN, not Ia', N: 'SN', O: 'not SN', n: 'not Ia' },
     RF_LABEL: { rubin: 'Discovered in Rubin data', earlier: 'Rubin alert before TNS discovery', later: 'Rubin alert after TNS discovery',
@@ -460,6 +498,25 @@
   // A row of the team-only DP2 SALT list with no TNS counterpart in this catalogue (name = DP2 diaObjectId).
   X.isDp2Only = function (i) { var s = U.V(i, 'shard'); return U.isNum(s) && s >= K.XSHARD_BASE; };
   X.saltTier = function (i) { return U.has('edp2_salt') ? U.V(i, 'edp2_salt') : null; };
+  // DP2 follow-up (team only): class (P1a ... Nhold), its level (P1 P2 P3 P4 hold) and a sort rank.
+  X.fuClass = function (i) { return U.has('edp2_fu') ? U.V(i, 'edp2_fu') : null; };
+  X.fuLevel = function (cls) {
+    var m = /^N?(P[1-4])[a-z]?$/.exec(cls || '');
+    return m ? m[1] : /^N?hold$/.test(cls || '') ? 'hold' : null;
+  };
+  X.fuRank = function (cls) {
+    var l = K.FU_LEVELS.indexOf(X.fuLevel(cls));
+    if (l < 0) return null;
+    var tail = String(cls).replace(/^N/, '').replace(/^P[1-4]|^hold/, '');
+    return l * 1000 + (/^N/.test(cls) ? 500 : 0) + (tail ? tail.charCodeAt(0) : 0);
+  };
+  // Non-public spectroscopic redshift of a follow-up row, and whether tables must hide it (K.FU_PRIVATE_Z_IN_TABLES).
+  X.fuZPrivate = function (i) { return U.has('edp2_fu_szpub') && U.V(i, 'edp2_fu_szpub') === false; };
+  X.hideSpecz = function (i) { return !K.FU_PRIVATE_Z_IN_TABLES && X.fuZPrivate(i); };
+  X.hideSaltZ = function (i) { return X.hideSpecz(i) && U.V(i, 'edp2_fu_fit') === 'v11_specz'; };
+  X.Z_MARK = '<span class="zmark" title="Not public: shown on the object page only">on page</span>';
+  // Source label of a type read from a spectrum of the SN (edp2_fu_sptype): it comes with the encrypted data
+  X.fuSptypeSrc = function () { return (S.meta.followup || {}).sptype_src || 'spectrum (not public)'; };
   X.shardOf = function (i) { var s = U.V(i, 'shard'); return U.isNum(s) ? s : Math.floor(i / K.SHARD_SIZE); };
   X.ensurePlotly = function () {
     if (window.Plotly) return Promise.resolve(window.Plotly);
@@ -568,7 +625,7 @@
     }
     var built = U.fmtBuilt(S.meta.built);
     document.getElementById('footer-built').textContent = 'TNS × EDP2 Explorer · ' + U.fint(S.nTns) + ' TNS transients' +
-      (S.nDp2Only ? ' + ' + U.fint(S.nDp2Only) + ' DP2 SALT candidates' : '') + ' · ' +
+      (S.nDp2Only ? ' + ' + U.fint(S.nDp2Only) + (S.meta.followup ? ' DP2 candidates' : ' DP2 SALT candidates') : '') + ' · ' +
       (S.meta.team ? 'team access unlocked' : S.isPrivate ? 'private build' : 'public build') + (built ? ' · built ' + built : '');
   }
 

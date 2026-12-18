@@ -6,7 +6,7 @@
   var E = { page: 0, pageSize: 100, built: false, ptsTab: null, open: {}, facetMore: {}, find: {} };
   var PAGE_SIZES = [50, 100, 250, 500];
   var HW = 280, HH = 44;   // facet histogram viewBox
-  var COLS_KEY = 'tnsx-cols-v5';   // v5: SALT tier / z moved next to Type; older saved choices would hide or misplace them
+  var COLS_KEY = 'tnsx-cols-v6';   // v6: follow-up class and typing score next to the SALT tier; older saved choices would hide them
 
   // ------------------------------------------------------------------ columns
   function columnDefs() {
@@ -21,7 +21,11 @@
     // DP2 SALT-candidate columns sit next to Type / Redshift: for DP2-only rows those two are empty
     if (S.isPrivate && U.has('edp2_salt')) c.splice(c.findIndex(function (x) { return x.id === 'type'; }), 0,
       { id: 'edp2_salt', label: 'SALT tier', sub: 'DP2 search', on: true, priv: true, title: 'Whole-DP2 SN search: SALT3 fit-quality tier (strict is inside good, which is inside broad); not a classification' },
-      { id: 'edp2_salt_z', label: 'SALT z', num: true, on: true, priv: true, title: 'Photometric redshift from the SALT3 fit (also used for Redshift and its sort when a candidate has no TNS redshift)' });
+      { id: 'edp2_salt_z', label: 'SALT z', num: true, on: true, priv: true, title: 'Redshift of the SALT3 fit (also used for Redshift and its sort when a candidate has no TNS redshift)' });
+    // December follow-up (team only): priority class and typing score, right after the SALT columns
+    if (S.isPrivate && U.has('edp2_fu')) c.splice(c.findIndex(function (x) { return x.id === 'type'; }), 0,
+      { id: 'edp2_fu', label: 'Follow-up', sub: 'class', on: true, priv: true, title: 'Priority for spectroscopic follow-up (P1a first); not a classification' },
+      { id: 'edp2_fu_s', label: 'Typing S', num: true, on: true, priv: true, title: 'Ia versus core-collapse typing score, free redshift (passes above ' + ((S.meta.followup || {}).s_pass || 2.79) + ')' });
     if (U.has('region')) c.push({ id: 'region', label: 'Region', sub: 'WFD / DDF', on: true, title: 'DDF: covered by visits aimed at an LSST Deep Drilling Field; WFD: everything else' });
     if (U.has('debass')) c.push({ id: 'debass', label: 'DEBASS', on: true, title: 'DEBASS follow-up status (sheet “Following?” = FINISHED or YES)' });
     if (U.has('n_spec')) c.push({ id: 'n_spec', label: 'Spectra', num: true, on: true });
@@ -46,6 +50,8 @@
       if (U.has('edp2_tc')) c.push({ id: 'edp2_tc', label: 'EDP2 time-consistent', on: false, priv: true });
       if (U.has('edp2_coadd_bands')) c.push({ id: 'edp2_coadd_bands', label: 'EDP2 coadd', sub: 'bands', on: true, priv: true, title: 'Bands with a DP2 deep coadd at this position' });
       if (U.has('edp2_salt')) c.push({ id: 'edp2_salt_x1', label: 'SALT x1', num: true, on: false, priv: true }, { id: 'edp2_salt_c', label: 'SALT c', num: true, on: false, priv: true });
+      if (U.has('edp2_fu_specz')) c.push({ id: 'edp2_fu_specz', label: 'Spec z', sub: 'follow-up', num: true, on: false, priv: true, title: 'Spectroscopic redshift used by the follow-up list' },
+        { id: 'edp2_fu_img', label: 'Image check', sub: 'follow-up', on: false, priv: true });
     }
     c.push({ id: 'ra', label: 'RA', sub: 'deg', num: true, on: false, mono: true }, { id: 'dec', label: 'Dec', sub: 'deg', num: true, on: false, mono: true },
       { id: 'internal', label: 'Internal names', on: false });
@@ -82,7 +88,8 @@
       h += '<input type="search" class="input input-sm facet-find" data-find="' + d.id + '" placeholder="Search ' + d.values.length + ' values" aria-label="Search ' + esc(d.label) + ' values">';
     }
     h += '<div class="opt-list" role="group" aria-label="' + esc(d.label) + '">' + d.values.map(function (v, k) {
-      return '<label class="opt" data-k="' + k + '"><input type="checkbox" data-cat="' + d.id + '" value="' + esc(v.v) + '">' +
+      return (v.head ? '<button type="button" class="opt-head" data-fulevel="' + esc(v.lvl) + '" title="Tick or clear every class of ' + esc(v.lvl) + '">' + esc(v.head) + '</button>' : '') +
+        '<label class="opt" data-k="' + k + '"><input type="checkbox" data-cat="' + d.id + '" value="' + esc(v.v) + '">' +
         (v.sym ? U.symbolSvg(v.sym, 'currentColor') : '') + '<span class="l" title="' + esc(v.label) + '">' + esc(v.label) + '</span><span class="n">0</span></label>';
     }).join('') + '</div>';
     if (d.show && d.values.length > d.show) h += '<button type="button" class="linkbtn facet-more" data-more="' + d.id + '"></button>';
@@ -110,6 +117,11 @@
     // DP2 SALT candidates (team access): tier and TNS / not-TNS sit right under the name prefix
     if (cat.salt) h += facetShell('salt', cat.salt.label, catBody(cat.salt), true, 'private');
     if (cat.smp) h += facetShell('smp', cat.smp.label, catBody(cat.smp), true, 'private');
+    // December follow-up (team access): class grouped by level, core, origin and typing score
+    if (cat.fu) h += facetShell('fu', cat.fu.label, catBody(cat.fu), true, 'private');
+    if (cat.fucore) h += facetShell('fucore', cat.fucore.label, catBody(cat.fucore), false, 'private');
+    if (cat.fuorig) h += facetShell('fuorig', cat.fuorig.label, catBody(cat.fuorig), false, 'private');
+    if (num.fus) h += facetShell('fus', num.fus.label, numWidget(num.fus), false, 'private');
     h += facetShell('src', cat.src.label, catBody(cat.src), true);
     ['reg', 'debass', 'rid'].forEach(function (id) { if (cat[id]) h += facetShell(id, cat[id].label, catBody(cat[id]), cat[id].open); });
     if (cat.clf) h += facetShell('clf', cat.clf.label, catBody(cat.clf) + (num.mpsn ? '<div style="height:14px"></div>' + numWidget(num.mpsn, true) + '<div style="height:14px"></div>' + numWidget(num.mpia, true) : ''), false);
@@ -164,6 +176,7 @@
     if (U.has('host_z')) o.push(['host_z', 'Host redshift']);
     if (U.has('host_logm_p50')) o.push(['host_logm_p50', 'Host log M*']);
     if (S.isPrivate) {
+      if (U.has('edp2_fu')) o.push(['edp2_fu', 'Follow-up class'], ['edp2_fu_s', 'Typing score S']);
       if (U.has('edp2_salt_z')) o.push(['edp2_salt_z', 'SALT redshift']);
       if (U.has('edp2_salt_x1')) o.push(['edp2_salt_x1', 'SALT stretch x1']);
       if (U.has('edp2_salt_c')) o.push(['edp2_salt_c', 'SALT colour c']);
@@ -225,6 +238,15 @@
       }
       var more = e.target.closest('[data-more]');
       if (more) { var id = more.getAttribute('data-more'); E.facetMore[id] = !E.facetMore[id]; syncCat(F.byId[id]); return; }
+      var lv = e.target.closest('[data-fulevel]');      // follow-up level heading: tick or clear all its classes
+      if (lv) {
+        var cls = (F.fuByLevel || {})[lv.getAttribute('data-fulevel')] || [], cur = (F.state.sel.fu || []).slice();
+        var all = cls.every(function (c) { return cur.indexOf(c) >= 0; });
+        cur = cur.filter(function (c) { return cls.indexOf(c) < 0; });
+        if (!all) cur = cur.concat(cls);
+        if (cur.length) F.state.sel.fu = cur; else delete F.state.sel.fu;
+        update(true);
+      }
     });
     rail.addEventListener('change', function (e) {
       var t = e.target;
@@ -489,8 +511,9 @@
       case '_sep': return '<td class="num">' + (F.last.sep ? U.fx(F.last.sep[i], 2) : '') + '</td>';
       case 'type': v = V(i, 'type'); return '<td>' + (v ? '<span class="typ">' + esc(v) + '</span>' : '<span class="none">—</span>') + '</td>';
       case 'z': v = V(i, 'z');
-        if (!U.isNum(v) && S.isPrivate && U.isNum(V(i, 'edp2_salt_z'))) {          // DP2 candidate without a TNS redshift: the SALT3 photo-z
-          return '<td class="num" title="SALT3 photometric redshift (no TNS redshift)"><span class="muted">≈</span>' + U.fx(V(i, 'edp2_salt_z'), 3) + '</td>';
+        if (!U.isNum(v) && S.isPrivate && U.isNum(V(i, 'edp2_salt_z'))) {          // DP2 candidate without a TNS redshift: the SALT3 z
+          if (X.hideSaltZ(i)) return '<td class="num">' + X.Z_MARK + '</td>';
+          return '<td class="num" title="Redshift of the SALT3 fit (no TNS redshift)"><span class="muted">≈</span>' + U.fx(V(i, 'edp2_salt_z'), 3) + '</td>';
         }
         return '<td class="num">' + (U.isNum(v) ? U.fx(v, v < 0.1 ? 4 : 3) : '<span class="none">—</span>') + '</td>';
       case 'disc_mjd': v = V(i, 'disc_mjd'); return '<td class="num" title="MJD ' + U.fx(v, 3) + '">' + U.isoDate(v) + '</td>';
@@ -533,7 +556,19 @@
         return '<td class="mono">' + (V(i, 'edp2_coadd') === true ? esc(v || '') : '<span class="none">outside</span>') + '</td>';
       case 'edp2_salt': v = V(i, 'edp2_salt'); return '<td>' + (v ? esc(K.SALT_LABEL[v] || v) : '<span class="none">—</span>') + '</td>';
       case 'edp2_salt_z': case 'edp2_salt_x1': case 'edp2_salt_c': v = V(i, c.id);
+        if (c.id === 'edp2_salt_z' && U.isNum(v) && X.hideSaltZ(i)) return '<td class="num">' + X.Z_MARK + '</td>';
         return '<td class="num">' + (U.isNum(v) ? U.fx(v, c.id === 'edp2_salt_z' ? 3 : 2) : '<span class="none">—</span>') + '</td>';
+      case 'edp2_fu': v = V(i, 'edp2_fu');
+        return '<td>' + (v ? '<span class="fu-cls" title="' + esc(K.FU_CLASS[v] || '') + (V(i, 'edp2_fu_sptype') ? ' Type from a spectrum: ' +
+          esc(V(i, 'edp2_fu_sptype')) + ' (' + esc(X.fuSptypeSrc()) + ', do not redistribute).' : '') + '">' + esc(v) + (V(i, 'edp2_fu_sptype') ? '<sup class="muted">s</sup>' : '') + '</span>' +
+          (V(i, 'edp2_fu_core') === true ? ' <span class="muted" title="Core: P1 and gold in the v11 refit">core</span>' : '') : '<span class="none">—</span>') + '</td>';
+      case 'edp2_fu_s': v = V(i, 'edp2_fu_s');
+        return '<td class="num">' + (U.isNum(v) ? '<span' + (v > ((S.meta.followup || {}).s_pass || 2.79) ? '' : ' class="muted" title="Below the typing threshold"') + '>' + U.fx(v, 1) + '</span>' : '<span class="none">—</span>') + '</td>';
+      case 'edp2_fu_specz': v = V(i, 'edp2_fu_specz');
+        if (U.isNum(v) && X.hideSpecz(i)) return '<td class="num">' + X.Z_MARK + '</td>';
+        return '<td class="num"' + (V(i, 'edp2_fu_szsrc') ? ' title="' + esc(V(i, 'edp2_fu_szsrc')) + '"' : '') + '>' + (U.isNum(v) ? U.fx(v, 4) : '<span class="none">—</span>') + '</td>';
+      case 'edp2_fu_img': v = V(i, 'edp2_fu_img');
+        return '<td>' + (v ? esc((K.FU_IMG[v] || [v])[0]) : '<span class="none">—</span>') + '</td>';
       case 'edp2_tc': v = V(i, 'edp2_tc'); return '<td>' + (v === true || v === 1 ? 'yes' : v === false || v === 0 ? 'no' : '<span class="none">—</span>') + '</td>';
       case 'ra': return '<td class="num mono">' + U.fx(V(i, 'ra'), 5) + '</td>';
       case 'dec': return '<td class="num mono">' + U.fx(V(i, 'dec'), 5) + '</td>';
@@ -594,8 +629,11 @@
     header.splice(jd + 1, 0, 'disc_date');
     var sep = F.last.sep;
     if (sep) header.push('cone_sep_arcsec');
+    // K.FU_PRIVATE_Z_IN_TABLES: a non-public spectroscopic redshift, and the SALT z of a fit fixed at one, stay on the object page
+    var zc = [['edp2_fu_specz', X.hideSpecz], ['edp2_salt_z', X.hideSaltZ], ['edp2_salt_zerr', X.hideSaltZ]].filter(function (p) { return cols.indexOf(p[0]) >= 0; });
     var rows = F.last.result.map(function (i) {
       var r = S.rows[i].slice();
+      zc.forEach(function (p) { if (p[1](i) && r[cols.indexOf(p[0])] != null) r[cols.indexOf(p[0])] = 'on object page'; });
       r.splice(jd + 1, 0, U.isoDateTime(r[jd]));
       if (sep) r.push(U.fx(sep[i], 3));
       return r;
@@ -662,6 +700,7 @@
   X.results = function () { return F && F.last ? F.last.result : []; };
   // Links that use Rubin DP2 filters (SALT tier, DP2 rows, EDP2 sources) mean nothing to a visitor without team access
   var TEAM_FILTERS = { salt: 'DP2 SALT tier', smp: 'Catalogue', sz: 'SALT redshift', sx1: 'SALT x1', sc: 'SALT colour', em: 'DP2 diaObjectId match',
+    fu: 'Follow-up class', fucore: 'Follow-up core', fuorig: 'Follow-up origin', fus: 'Typing score',
     ecov: 'EDP2 deep coadd', etc: 'EDP2 time-consistent', esep: 'EDP2 separation', endia: 'EDP2 nDia', elead: 'EDP2 lead time' };
   function teamNotice(arg) {
     var box = $('#team-need'); if (!box) return;

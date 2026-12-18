@@ -31,6 +31,7 @@ import pandas as pd
 
 import common as C
 import dp2_salt as D
+import dp2_followup as FU
 import hosts as H
 import stamps as ST
 import host_photoz as HP
@@ -300,12 +301,15 @@ def edp2_layer(cat: pd.DataFrame, host_split=None) -> tuple[dict, dict[int, dict
     sources = [s for s in C.PRIVATE_SOURCES if s in set(ph["source"])]
     add_source_columns(e, ph, sources)
     salt = D.load() if D.available() else None       # team-only list: DP2 SALT-pass candidates
+    fu = load_followup(salt, cat)                     # team-only: their December follow-up (build/dp2_followup.py)
     if salt is not None:
         t = D.tns_columns(salt, e["name"])
         for c in D.SALT_COLS:
             e[c] = t[c].to_numpy()
         for c in ("n_edp2_night", "t0_edp2_night", "t1_edp2_night"):
             e[c] = 0 if c.startswith("n_") else None
+        if fu is not None:
+            FU.apply_rows(fu, e)
     cols = [c for c in e.columns if c != "name"]
     payload = {                    # no timestamp: unchanged data must give an unchanged plaintext
         "v": 1,
@@ -319,6 +323,8 @@ def edp2_layer(cat: pd.DataFrame, host_split=None) -> tuple[dict, dict[int, dict
     ids = set(pd.read_parquet(EDP2_OBJECTS, columns=["diaObjectId"])["diaObjectId"].dropna().astype(str))
     if salt is not None:
         ids |= set(salt["c"]["diaObjectId"])
+    if fu is not None:
+        ids |= fu["ids"]
     matched = int(e["edp2_id"].notna().sum())
     print(f"[edp2] {matched:,} objects with a DiaObject, {len(ph):,} points, "
           f"{len(sources)} sources (encrypting; nothing is written in plaintext)")
@@ -341,7 +347,7 @@ def edp2_layer(cat: pd.DataFrame, host_split=None) -> tuple[dict, dict[int, dict
         print(f"[edp2] hosts: {len(priv)} encrypted-only rows, {len(uris)} embedded figures"
               + (f", plus the withheld fits of {len(pub)} public rows" if withheld else ""))
     have = set(host_split[0]["name"]) | set(host_split[1]["name"]) if host_split is not None else set()
-    xshards = salt_layer(salt, cat, payload, shards, have) if salt is not None else {}
+    xshards = salt_layer(salt, cat, payload, shards, have, fu) if salt is not None else {}
     HP.attach_to_payload(payload)
     return payload, shards, ids, xshards
 
@@ -350,21 +356,57 @@ XCOLS = ["name", "prefix", "ra", "dec", "disc_mjd", "region", "shard", "edp2_id"
          "n_edp2_night", "t0_edp2_night", "t1_edp2_night", *D.SALT_COLS]      # columns of the DP2-only rows
 
 
-def salt_parts(salt: dict, cat: pd.DataFrame, have: set[str]) -> dict:
+def xcols(fu: dict | None) -> list[str]:
+    """Columns of the DP2-only rows; the follow-up adds its edp2_fu* columns."""
+    return XCOLS + (FU.FU_COLS if fu is not None else [])
+
+
+def load_followup(salt: dict | None, cat: pd.DataFrame) -> dict | None:
+    """The December follow-up list (build/dp2_followup.py), or None: then the build is exactly as without it."""
+    ok, why = FU.status()
+    if not ok:
+        if FU.DIR.exists():
+            print(f"[followup] layer off: {why}")
+        return None
+    if salt is None:
+        print("[followup] layer off: it needs the September list (PRIVATE/dp2_salt)")
+        return None
+    return FU.load(salt, cat["name"])
+
+
+def salt_parts(salt: dict, cat: pd.DataFrame, have: set[str], fu: dict | None = None) -> dict:
     """DP2 SALT candidates (build/dp2_salt.py), shared by the encrypted layer and the private build:
-    xf (DP2-only rows, XCOLS), dp2 {name: (stamp webp, bands)}, tns_sh {catalogue shard: {name: {edp2_salt}}},
-    xsh {extra shard k: {id: {edp2_night, edp2_salt}}}, dh (DP2 host-run rows not already shown; `have`)."""
+    xf (DP2-only rows, xcols(fu)), dp2 {name: (stamp webp, bands)}, tns_sh {catalogue shard: {name: {edp2_salt}}},
+    xsh {extra shard k: {id: {edp2_night, edp2_salt}}}, dh (DP2 host-run rows not already shown; `have`),
+    n_sept (the first n_sept rows of xf are the September DP2 rows). With the follow-up (fu), its new events
+    without a TNS row are appended to xf, and list rows carry its fit, nightly points and model."""
     xf = D.extra_frame(salt)
+    n_sept = len(xf)
+    if fu is not None:
+        new = FU.extra_rows(fu, n_sept)
+        if len(new):                                   # all-empty columns are filled by concat (keeps pandas from warning)
+            xf = pd.concat([xf, new.dropna(axis=1, how="all")], ignore_index=True)
     xf["region"] = survey_region(xf)
     lc = pd.read_parquet(D.SALT_DIR / "lc.parquet", columns=["diaObjectId", "mjd"]).groupby("diaObjectId")["mjd"]
     xf["n_edp2_night"] = xf["name"].map(lc.size()).fillna(0).astype(int)
     xf["t0_edp2_night"], xf["t1_edp2_night"] = xf["name"].map(lc.min()), xf["name"].map(lc.max())
+    if fu is not None:
+        FU.apply_rows(fu, xf)
     dp2 = ST.dp2_images(xf["name"])
     xf["edp2_stamp"] = xf["name"].map({n: bands for n, (_, bands) in dp2.items()})
-    tns_sh, xsh = D.shard_data(salt, xf, cat.set_index("name")["shard"])
-    return {"xf": xf, "dp2": dp2, "tns_sh": tns_sh, "xsh": xsh, "dh": D.hosts(salt, have),
-            "source": {**{k: D.SOURCE["edp2_night"][k] for k in ("label", "desc", "survey")},
-                       "n_objects": int((xf["n_edp2_night"] > 0).sum()), "n_points": int(xf["n_edp2_night"].sum())}}
+    cat_shard = cat.set_index("name")["shard"]
+    tns_sh, xsh = D.shard_data(salt, xf.iloc[:n_sept], cat_shard)
+    n_obj, n_pts = int((xf["n_edp2_night"] > 0).sum()), int(xf["n_edp2_night"].sum())
+    desc = D.SOURCE["edp2_night"]["desc"]
+    if fu is not None:
+        FU.apply_shards(fu, tns_sh, xsh, cat_shard, xf.set_index("name")["shard"])
+        for r in fu["L"][fu["L"]["on_tns"]].to_dict("records"):        # TNS rows now show the fit's nightly input too
+            if r["diaObjectId"] in fu["nights"] and r["row"] in cat_shard.index:
+                n_obj, n_pts = n_obj + 1, n_pts + fu["nights"][r["diaObjectId"]][0]
+        desc = FU.SOURCE_DESC
+    return {"xf": xf, "n_sept": n_sept, "dp2": dp2, "tns_sh": tns_sh, "xsh": xsh, "dh": D.hosts(salt, have),
+            "source": {"label": D.SOURCE["edp2_night"]["label"], "desc": desc, "survey": D.SOURCE["edp2_night"]["survey"],
+                       "n_objects": n_obj, "n_points": n_pts}}
 
 
 def _merge_hosts(t: dict, into: dict | None) -> dict:
@@ -376,11 +418,12 @@ def _merge_hosts(t: dict, into: dict | None) -> dict:
     return into
 
 
-def salt_layer(salt: dict, cat: pd.DataFrame, payload: dict, shards: dict[int, dict], have: set[str]) -> dict[int, dict]:
+def salt_layer(salt: dict, cat: pd.DataFrame, payload: dict, shards: dict[int, dict], have: set[str],
+               fu: dict | None = None) -> dict[int, dict]:
     """Encrypted layer: model curves on the TNS rows the candidates match, rows of their own ("extra",
     extra shards x000.js ...) for the rest, stamps and host figures as data URIs, their hosts in
-    payload["hosts"]. Returns the extra shards."""
-    P = salt_parts(salt, cat, have)
+    payload["hosts"], and with the follow-up (fu) its columns, fits and payload["followup"]. Returns the extra shards."""
+    P = salt_parts(salt, cat, have, fu)
     xf, xsh = P["xf"], P["xsh"]
     for sh, objs in P["tns_sh"].items():
         for n, o in objs.items():
@@ -388,7 +431,7 @@ def salt_layer(salt: dict, cat: pd.DataFrame, payload: dict, shards: dict[int, d
     xshard = xf.set_index("name")["shard"]
     for n, (b, _) in P["dp2"].items():
         xsh[int(xshard[n]) - D.XSHARD_BASE].setdefault(ST.SHARD_KEY, {})[n] = ST.data_uri(b)
-    payload["extra"] = {"cols": XCOLS, "rows": table_rows(xf, XCOLS)}
+    payload["extra"] = {"cols": xcols(fu), "rows": table_rows(xf, xcols(fu))}
     payload["sources"] = {**payload["sources"], "edp2_night": P["source"]}
     dh, n_h = P["dh"], 0
     if dh is not None and len(dh):
@@ -403,26 +446,40 @@ def salt_layer(salt: dict, cat: pd.DataFrame, payload: dict, shards: dict[int, d
                 img[r.name] = "shard"
         payload["hosts"] = _merge_hosts(H.table(dh, img), payload.get("hosts"))
         n_h = len(dh)
-    payload["salt"] = D.meta(salt, xf, n_h)
+    payload["salt"] = D.meta(salt, xf.iloc[:P["n_sept"]], n_h)
     print(f"[edp2] DP2 SALT list: {payload['salt']['n']} candidates ({payload['salt']['tiers']}); "
           f"{payload['salt']['in_catalogue']} on TNS rows, {len(xf)} rows of their own in {len(xsh)} extra shards; "
           f"{len(P['dp2'])} DP2 stamps, {n_h} host rows")
+    if fu is not None:
+        payload["followup"] = FU.meta(fu)
+        followup_summary(payload["followup"], P)
     return xsh
 
 
+def followup_summary(m: dict, P: dict) -> None:
+    new = P["xf"].iloc[P["n_sept"]:]
+    print(f"[followup] {m['n']} list events {m['by_level']}; {m['n_on_tns']} on TNS rows ({m['n_new_tns']} of them new), "
+          f"{m['n_new_rows']} new DP2 rows (shards {sorted(set(new['shard'] - D.XSHARD_BASE)) if len(new) else []}), "
+          f"{int(new['edp2_stamp'].notna().sum()) if len(new) else 0} of them with a DP2 stamp; spectroscopic z "
+          f"{m['n_specz_public']} public, {m['n_specz_private']} not public")
+
+
 def salt_private(salt: dict, cat: pd.DataFrame, cols: list[str], catalog: dict, meta: dict, data: Path,
-                 have: set[str]) -> dict[int, dict]:
+                 have: set[str], fu: dict | None = None) -> dict[int, dict]:
     """Private build: the same list as plain files. Adds the SALT columns and the DP2-only rows to
-    `catalog`, stamps to data/dp2stamps/, host figures to data/hosts/, and returns
-    ({catalogue shard: {name: {edp2_salt}}}, {extra shard k: ...}) for the lightcurve writer."""
-    P = salt_parts(salt, cat, have)
+    `catalog` (and the follow-up, when fu is given), stamps to data/dp2stamps/, host figures to data/hosts/,
+    and returns ({catalogue shard: {name: {edp2_salt}}}, {extra shard k: ...}) for the lightcurve writer."""
+    P = salt_parts(salt, cat, have, fu)
     xf = P["xf"]
     t = D.tns_columns(salt, cat["name"])
     for c in D.SALT_COLS:
         cat[c] = t[c].to_numpy()
     for c in ("n_edp2_night", "t0_edp2_night", "t1_edp2_night"):
         cat[c] = 0 if c.startswith("n_") else None
-    new = [c for c in D.SALT_COLS + ["n_edp2_night", "t0_edp2_night", "t1_edp2_night"] if c not in cols]
+    if fu is not None:
+        FU.apply_rows(fu, cat)
+    new = [c for c in D.SALT_COLS + ["n_edp2_night", "t0_edp2_night", "t1_edp2_night"] + (FU.FU_COLS if fu is not None else [])
+           if c not in cols]
     cols += new
     x = xf.reindex(columns=cols)
     for c in cols:
@@ -447,9 +504,12 @@ def salt_private(salt: dict, cat: pd.DataFrame, cols: list[str], catalog: dict, 
         catalog["hosts"] = _merge_hosts(H.table(dh, img), catalog.get("hosts"))
         n_h = len(dh)
     meta["sources"]["edp2_night"] = P["source"]
-    meta["salt"] = D.meta(salt, xf, n_h)
+    meta["salt"] = D.meta(salt, xf.iloc[:P["n_sept"]], n_h)
     meta["stamps"]["dp2"] = meta["stamps"].get("dp2", 0) + len(P["dp2"])
     print(f"[private] DP2 SALT list: {len(xf)} DP2-only rows, {len(P['xsh'])} extra shards, {len(P['dp2'])} stamps, {n_h} host rows")
+    if fu is not None:
+        meta["followup"] = FU.meta(fu)
+        followup_summary(meta["followup"], P)
     return P["tns_sh"], P["xsh"]
 
 
@@ -811,8 +871,9 @@ def main():
                          {"classifiers.csv.gz": (clf_dl, CLF_DL_DESC)} if clf_dl is not None else None)
     salt_sh, salt_x = {}, {}
     if a.mode == "private" and D.available():     # team-only DP2 SALT list, plain files in the private build
-        salt_sh, salt_x = salt_private(D.load(), cat, cols, catalog, meta, data,
-                                       set(hosts["name"]) if hosts is not None else set())
+        salt = D.load()
+        salt_sh, salt_x = salt_private(salt, cat, cols, catalog, meta, data,
+                                       set(hosts["name"]) if hosts is not None else set(), load_followup(salt, cat))
     size = write_js(data / "catalog.js", "TNSX.onCatalog(", catalog)
 
     v = pd.read_csv(C.VISITS_CSV, usecols=["expMidptMJD", "band", "ra", "dec"])

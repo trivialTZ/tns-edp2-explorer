@@ -46,7 +46,7 @@
     }
     cur = i; S.lastObj = i; O = null;
     document.title = U.fullName(i) + ' · TNS EDP2 Explorer';
-    root.innerHTML = '<div class="wrap">' + topHtml(i) + heroHtml(i) + saltCardHtml(i) +
+    root.innerHTML = '<div class="wrap">' + topHtml(i) + heroHtml(i) + fuCardHtml(i) + saltCardHtml(i) +
       '<section class="card lc-card" aria-labelledby="lc-h"><div class="lc-head"><h2 id="lc-h">Lightcurve</h2><div class="lc-ctl" id="lc-ctl"></div></div>' +
       '<div id="lc-legend"></div>' +
       '<div class="lc-plot" id="lc-plot"><div class="lc-msg"><div><span class="sk" style="display:block;width:260px;height:10px;margin:0 auto 10px"></span>Loading lightcurve…</div></div></div>' +
@@ -112,7 +112,7 @@
     var sexa = U.raHms(ra) + ' ' + U.decDms(dec);
     var h = '<header class="obj-hero"><div class="obj-title"><h1 tabindex="-1">' + (pre ? '<span class="pfx">' + esc(pre) + '</span>' : '') + esc(name) + '</h1>' +
       '<div class="tags">' + (type ? '<span class="pill">' + esc(type) + '</span>' : '<span class="pill outline">Untyped</span>') +
-      tagLinks(i) + saltPill(i) + (U.isNum(z) ? '<span class="muted tabular">z = ' + U.fx(z, 4) + '</span>' : '') + '</div></div>';
+      tagLinks(i) + saltPill(i) + fuPill(i) + (U.isNum(z) ? '<span class="muted tabular">z = ' + U.fx(z, 4) + '</span>' : '') + '</div></div>';
     h += '<div class="coords">' +
       '<span class="coord"><span class="lbl">RA</span><span class="mono">' + U.fx(ra, 6) + '°</span>' + copyBtn(U.fx(ra, 6), 'RA in degrees') + '</span>' +
       '<span class="coord"><span class="lbl">Dec</span><span class="mono">' + U.signed(dec, 6) + '°</span>' + copyBtn((dec >= 0 ? '+' : '-') + Math.abs(dec).toFixed(6), 'Dec in degrees') + '</span>' +
@@ -146,7 +146,7 @@
     if (U.has('n_visits')) h += fact('LSSTCam pointings', U.fint(V(i, 'n_visits')) + ' <span class="muted">within 2.1°</span>',
       U.has('n_visits_active') ? U.fint(V(i, 'n_visits_active')) + ' during [discovery − 30, + 100] d' : '');
     S.cols.filter(function (c) {
-      if (K.KNOWN_COLS.indexOf(c) >= 0 || /^(host_|edp2_salt)/.test(c)) return false;
+      if (K.KNOWN_COLS.indexOf(c) >= 0 || /^(host_|edp2_salt|edp2_fu)/.test(c)) return false;
       var m = /^(n|t0|t1)_(.+)$/.exec(c);
       return !(m && ((S.meta.sources || {})[m[2]] || K.SRC_SHORT[m[2]]));
     }).forEach(function (c) { var v = V(i, c); h += fact(c, v == null || v === '' ? '—' : esc(typeof v === 'object' ? JSON.stringify(v) : v)); });
@@ -195,16 +195,21 @@
   function dp2HeroHtml(i) {
     var id = String(V(i, 'name')), ra = V(i, 'ra'), dec = V(i, 'dec'), disc = V(i, 'disc_mjd'), rg = V(i, 'region');
     var h = '<header class="obj-hero"><div class="obj-title"><h1 class="dp2-id" tabindex="-1"><span class="pfx">DP2</span>' + esc(id) + '</h1>' +
-      '<div class="tags"><span class="pill outline">Not in TNS here</span>' + saltPill(i) +
+      '<div class="tags"><span class="pill outline">Not in TNS here</span>' + saltPill(i) + fuPill(i) +
       (rg ? '<a class="pill outline" href="#/explore?reg=' + encodeURIComponent(rg) + '">' + esc(U.regionLabel(rg)) + '</a>' : '') +
-      (U.isNum(V(i, 'edp2_salt_z')) ? '<span class="muted tabular">SALT z ≈ ' + U.fx(V(i, 'edp2_salt_z'), 3) + '</span>' : '') + '</div></div>';
+      (U.isNum(V(i, 'edp2_salt_z')) ? '<span class="muted tabular">' + (V(i, 'edp2_fu_fit') === 'v11_specz' ? 'z = ' + U.fx(V(i, 'edp2_salt_z'), 4) + (X.fuZPrivate(i) ? ' (spectroscopic, not public)' : ' (spectroscopic)') :
+        'SALT z ≈ ' + U.fx(V(i, 'edp2_salt_z'), 3)) + '</span>' : '') + '</div></div>';
     h += coordsHtml(ra, dec);
     h += '<div class="coords rids"><span class="coord"><span class="lbl">' + esc(K.RID_LABEL.dp2) + '</span><span class="mono">' + esc(id) + '</span>' + copyBtn(id, K.RID_LABEL.dp2 + ' ' + id) + '</span></div>';
     h += '<p class="private-label">' + U.icon('lock', 2).replace('<svg', '<svg width="12" height="12"') + 'Rubin DP2 · proprietary · team only</p><dl class="facts private-facts">';
     h += fact('First DP2 detection', esc(U.niceDate(disc)), 'MJD ' + U.fx(disc, 3) + ' · first nightly forced point with S/N ≥ 5');
-    var tn = V(i, 'edp2_salt_tns');
-    h += fact('TNS', tn ? extLink('https://www.wis-tns.org/object/' + encodeURIComponent(String(tn).replace(/^(SN|AT)\s*/, '')), tn) : 'No TNS object within 2″',
-      tn ? U.fx(V(i, 'edp2_salt_tnssep'), 2) + '″ away' + (V(i, 'edp2_salt_tnstype') ? ' · ' + esc(V(i, 'edp2_salt_tnstype')) : '') + ' · not in this catalogue' : 'public TNS objects, 2026-09-24 list');
+    var tn = V(i, 'edp2_salt_tns'), tb = String(tn || '').replace(/^(SN|AT)\s*/, ''), here = tn && S.byName.has(tb) && S.byName.get(tb) !== i;
+    var tsub = [];
+    if (tn && U.isNum(V(i, 'edp2_salt_tnssep'))) tsub.push(U.fx(V(i, 'edp2_salt_tnssep'), 2) + '″ away');
+    if (tn && V(i, 'edp2_salt_tnstype')) tsub.push(esc(V(i, 'edp2_salt_tnstype')));
+    if (tn) tsub.push(here ? 'on this site, where another candidate holds its row' : 'not in this catalogue');
+    h += fact('TNS', !tn ? 'No TNS object within 2″' : here ? '<a href="#/object/' + encodeURIComponent(tb) + '">' + esc(tn) + '</a>' :
+      extLink('https://www.wis-tns.org/object/' + encodeURIComponent(tb), tn), tn ? tsub.join(' · ') : 'public TNS objects, 2026-09-24 list');
     if (U.has('n_edp2_night')) h += fact('Nightly DP2 points', U.fint(V(i, 'n_edp2_night')), 'forced photometry, one point per band and night');
     var co = V(i, 'edp2_stamp');
     h += fact('DP2 deep coadd', co ? 'Stamp <span class="mono">' + esc(String(co).split('').join(' ')) + '</span>' : '—');
@@ -213,18 +218,81 @@
     if (U.isNum(ra) && U.isNum(dec)) L.push(extLink('https://www.legacysurvey.org/viewer?ra=' + ra.toFixed(6) + '&dec=' + dec.toFixed(6) + '&layer=ls-dr10&zoom=16&mark=' + ra.toFixed(6) + ',' + dec.toFixed(6), 'Legacy Survey'));
     return h + '<div class="links" aria-label="External links">' + L.join('') + '</div></header>';
   }
+  // ------------------------------------------------------------------ December follow-up (team only; build/dp2_followup.py)
+  function fuPill(i) {
+    var c = X.fuClass(i);
+    if (!c) return '';
+    return '<a class="pill private" href="#/explore?fu=' + encodeURIComponent(c) + '" title="' + esc(K.FU_CLASS[c] || 'Follow-up class') + ' Show every candidate of this class">Follow-up ' + esc(c) + '</a>';
+  }
+  // the hint every non-public spectroscopic redshift carries
+  function privZ(i) {
+    return '<span class="zpriv">' + esc(V(i, 'edp2_fu_szsrc') || 'not public') + ' · not public, do not redistribute</span>';
+  }
+  function fuFlags(s) {
+    return String(s || '').split(';').map(function (t) { return t.trim(); }).filter(Boolean).map(function (t) { return esc(K.FU_FLAG[t] || t.replace(/_/g, ' ')); });
+  }
+  function fuCardHtml(i) {
+    var c = X.fuClass(i);
+    if (!c) return '';
+    var m = S.meta.followup || {}, lvl = X.fuLevel(c), sp = U.isNum(m.s_pass) ? m.s_pass : 2.79, ssp = U.isNum(m.s_sp_pass) ? m.s_sp_pass : 6.38;
+    var h = '<section class="card salt-card fu-card" aria-labelledby="fu-h"><div class="lc-head"><h2 id="fu-h">Follow-up priority</h2>' +
+      '<span class="pill private">DP2 · team only</span></div>' +
+      '<p class="clf-lede">From the December 2026 follow-up of the DP2 SALT candidates with the full DP2 release: a priority for spectroscopic follow-up ' +
+      'from the light curve, an image check and host redshifts, not a classification. <a href="#/about">How the classes are set</a>.</p><dl class="facts">';
+    h += fact('Class', '<a class="pill private" href="#/explore?fu=' + encodeURIComponent(c) + '">' + esc(c) + '</a> <span class="muted">' + esc(lvl) + ' · ' + esc(K.FU_LEVEL_LABEL[lvl] || '') + '</span>',
+      esc(K.FU_CLASS[c] || ''));
+    var core = V(i, 'edp2_fu_core');
+    h += fact('Core', core === true ? '<a href="#/explore?fucore=1">Yes</a>' : core === false ? 'No' : '—',
+      core === true ? 'P1 and gold in the independent v11 refit too: the cleanest set' : lvl === 'P1' ? 'not gold in the v11 refit' : 'only P1 events can be core');
+    var sv = V(i, 'edp2_fu_s'), cc = V(i, 'edp2_fu_cc');
+    h += fact('Typing score S', U.isNum(sv) ? '<span class="tabular">' + U.fx(sv, 1) + '</span> <span class="muted">' + (sv > sp ? 'passes' : 'below the threshold') + '</span>' : '—',
+      'SN Ia versus core-collapse templates, free redshift; passes above ' + sp + (cc ? ' · best core-collapse alternative: ' + esc(cc) : ''));
+    var ss = V(i, 'edp2_fu_ssp');
+    if (U.isNum(ss)) h += fact('Typing score at the spectroscopic z', '<span class="tabular">' + U.fx(ss, 1) + '</span> <span class="muted">' + (ss > ssp ? 'passes' : 'below the threshold') + '</span>',
+      'S_sp, redshift held fixed; passes above ' + ssp);
+    var img = V(i, 'edp2_fu_img'), il = K.FU_IMG[img];
+    h += fact('Image check', il ? esc(il[0]) : img ? esc(img) : 'Not checked', il ? esc(il[1]) : '');
+    var z = V(i, 'edp2_fu_specz'), tier = V(i, 'edp2_fu_sztier');
+    h += fact('Spectroscopic redshift', U.isNum(z) ? '<span class="tabular">' + U.fx(z, 4) + '</span>' : 'None',
+      U.isNum(z) ? (X.fuZPrivate(i) ? privZ(i) : esc(V(i, 'edp2_fu_szsrc') || '')) + (tier ? ' · ' + esc(tier) + (K.FU_SZ_TIER[tier] ? ', ' + esc(K.FU_SZ_TIER[tier]) : '') : '') : '');
+    var st = V(i, 'edp2_fu_sptype');      // shown as reported; it does not change the class above
+    if (st) h += fact('Type from a spectrum', esc(st), '<span class="zpriv">' + esc(X.fuSptypeSrc()) +
+      ', do not redistribute</span> · reported as is; the class above rests on the light curve');
+    var za = V(i, 'edp2_fu_zalt');
+    if (U.isNum(za)) h += fact('Second possible redshift', '<span class="tabular">' + U.fx(za, 3) + '</span>', 'the v11 fit finds a second solution here; a host spectrum can tell them apart');
+    var org = V(i, 'edp2_fu_orig'), nid = V(i, 'edp2_fu_nid');
+    h += fact('Origin', esc(K.FU_ORIGIN[org] || org || '—') + (nid ? ' <span class="mono muted">' + esc(nid) + '</span>' : ''),
+      X.saltTier(i) ? 'in the September list' : 'not in the September list');
+    var fit = V(i, 'edp2_fu_fit');
+    h += fact('SALT fit shown', fit ? esc(K.FU_FIT[fit] || fit) : 'None', fit ? 'numbers in the SALT3 card below; the model is drawn on the lightcurve' : 'no fit is shown for this candidate');
+    if (U.isNum(V(i, 'edp2_fu_snr'))) h += fact('Highest S/N', '<span class="tabular">' + U.fx(V(i, 'edp2_fu_snr'), 0) + '</span>');
+    var fl = fuFlags(V(i, 'edp2_fu_flags'));
+    if (fl.length) h += fact('Flags', fl.join('; '));
+    if (V(i, 'edp2_fu_recheck')) h += fact('Recheck', esc(V(i, 'edp2_fu_recheck')));
+    if (V(i, 'edp2_fu_note')) h += fact('Note', esc(V(i, 'edp2_fu_note')));
+    return h + '</dl></section>';
+  }
   function pm(v, e, d) { return U.isNum(v) ? '<span class="tabular">' + U.signed(v, d).replace('+', '') + (U.isNum(e) ? ' <span class="muted">± ' + U.fx(e, d) + '</span>' : '') + '</span>' : '—'; }
   function yesNo(v) { return v === true ? 'Yes' : v === false ? 'No' : '—'; }
   function saltCardHtml(i) {
-    var t = X.saltTier(i);
-    if (!t) return '';
+    var t = X.saltTier(i), cls = X.fuClass(i), fit = cls ? V(i, 'edp2_fu_fit') : null;
+    if (!t && !cls) return '';
+    if (cls && !fit) return '';       // a follow-up row without a fit: its follow-up card says so
     var nested = t === 'strict' ? 'in all three tiers' : t === 'good' ? 'in good and broad, not strict' : 'in broad only';
     var h = '<section class="card salt-card" aria-labelledby="salt-h"><div class="lc-head"><h2 id="salt-h">SALT3 fit</h2>' +
-      '<span class="pill private">DP2 · team only</span></div>' +
-      '<p class="clf-lede">From the whole-DP2 supernova search (every recall-pool object fitted with SALT3 on its DP2 forced photometry). ' +
-      'Tier <b>' + esc(K.SALT_LABEL[t] || t) + '</b>, ' + nested + '. These are fit-quality tiers, not spectroscopic classifications: ' +
-      'a candidate is not a confirmed SN Ia, and the fit uses the pipeline’s working noise model.</p><dl class="facts">';
-    h += fact('Redshift (SALT, photometric)', pm(V(i, 'edp2_salt_z'), V(i, 'edp2_salt_zerr'), 3));
+      '<span class="pill private">DP2 · team only</span></div>';
+    if (cls) {
+      h += '<p class="clf-lede">The fit the December follow-up list uses: <b>' + esc(K.FU_FIT[fit] || fit) + '</b>. ' +
+        (t ? 'In the September whole-DP2 search this candidate was tier <b>' + esc(K.SALT_LABEL[t] || t) + '</b> (' + nested + ', a fit-quality tier). ' : 'It is not in the September list. ') +
+        'A good fit does not make a confirmed SN Ia.</p><dl class="facts">';
+    } else {
+      h += '<p class="clf-lede">From the whole-DP2 supernova search (every recall-pool object fitted with SALT3 on its DP2 forced photometry). ' +
+        'Tier <b>' + esc(K.SALT_LABEL[t] || t) + '</b>, ' + nested + '. These are fit-quality tiers, not spectroscopic classifications: ' +
+        'a candidate is not a confirmed SN Ia, and the fit uses the pipeline’s working noise model.</p><dl class="facts">';
+    }
+    var zfix = fit === 'v11_specz';
+    h += fact(zfix ? 'Redshift (fixed at the spectroscopic z)' : fit === 'v11_photoz' ? 'Redshift (SALT, host photo-z prior)' : 'Redshift (SALT, photometric)',
+      pm(V(i, 'edp2_salt_z'), zfix ? null : V(i, 'edp2_salt_zerr'), zfix ? 4 : 3), zfix && X.fuZPrivate(i) ? privZ(i) : zfix && V(i, 'edp2_fu_szsrc') ? esc(V(i, 'edp2_fu_szsrc')) : '');
     var t0 = V(i, 'edp2_salt_t0');
     h += fact('Peak time t0', U.isNum(t0) ? esc(U.niceDate(t0)) : '—', U.isNum(t0) ? 'MJD ' + U.fx(t0, 2) + (U.isNum(V(i, 'edp2_salt_t0err')) ? ' ± ' + U.fx(V(i, 'edp2_salt_t0err'), 2) + ' d' : '') : '');
     h += fact('Stretch x1', pm(V(i, 'edp2_salt_x1'), V(i, 'edp2_salt_x1err'), 2));
@@ -234,7 +302,8 @@
     h += fact('Nights with S/N ≥ 5', U.isNum(V(i, 'edp2_salt_nsig5')) ? U.fint(V(i, 'edp2_salt_nsig5')) + ' <span class="muted">of ' + U.fint(V(i, 'edp2_salt_nights')) + ' fitted</span>' : '—');
     var dmu = V(i, 'edp2_salt_dmu');
     h += fact('Hubble residual Δμ', U.isNum(dmu) ? '<span class="tabular">' + U.signed(dmu, 2) + ' mag</span>' : '—',
-      'at its own SALT z; Ia-consistent (Δμ > −0.6): ' + yesNo(V(i, 'edp2_salt_iac')) + ' · information only, not a cut');
+      (zfix ? 'at the spectroscopic z' : 'at its own SALT z') + ' (H0 = 70, Ωm = 0.315); Ia-consistent (Δμ > −0.6): ' + yesNo(V(i, 'edp2_salt_iac')) +
+      (cls ? ' · information only, never used to select' : ' · information only, not a cut'));
     h += fact('Milky Way E(B−V)', U.isNum(V(i, 'edp2_salt_mwebv')) ? '<span class="tabular">' + U.fx(V(i, 'edp2_salt_mwebv'), 3) + '</span>' : '—');
     var notes = [];
     if (V(i, 'edp2_salt_mi') === true) notes.push('in Mi’s 621-object list');
@@ -422,7 +491,9 @@
       if (!lc || !lc.t) return;
       for (var k = 0; k < lc.t.length; k++) {
         var b = lc.b ? lc.b[k] : '', fam = U.bandFamily(b), kind = lc.k ? lc.k[k] : 0;
-        pts.push({ s: s, t: lc.t[k], b: b, fam: fam, f: lc.f ? lc.f[k] : null, e: lc.e ? lc.e[k] : null, k: kind, l: lc.l ? lc.l[k] : null, x: lc.x ? lc.x[k] : '' });
+        var note = lc.x ? lc.x[k] : '';
+        pts.push({ s: s, t: lc.t[k], b: b, fam: fam, f: lc.f ? lc.f[k] : null, e: lc.e ? lc.e[k] : null, k: kind, l: lc.l ? lc.l[k] : null, x: note,
+          u: s === 'edp2_night' && /not used by the fit/.test(note || '') });     // clipped by the SALT fit (build/dp2_followup.py NOT_USED)
         srcCount[s] = (srcCount[s] || 0) + 1;
         famCount[fam] = (famCount[fam] || 0) + 1;
         (famBands[fam] = famBands[fam] || {})[b] = 1;
@@ -564,8 +635,10 @@
     var shown = shownPoints();
     O.shown = shown;
     var traces = [], refs = [], groups = new Map();
+    O.nClip = 0;
     shown.forEach(function (s) {
-      var cls = s.lim ? 'l' : s.p.k === 1 ? 'f' : 'd', key = s.p.s + '|' + s.p.fam + '|' + cls, g = groups.get(key);
+      var cls = s.lim ? 'l' : s.p.u ? 'u' : s.p.k === 1 ? 'f' : 'd', key = s.p.s + '|' + s.p.fam + '|' + cls, g = groups.get(key);
+      if (cls === 'u') O.nClip++;
       if (!g) { g = { s: s.p.s, fam: s.p.fam, cls: cls, x: [], y: [], e: [], refs: [] }; groups.set(key, g); }
       g.x.push(s.x); g.y.push(s.y); g.e.push(s.ey == null ? 0 : s.ey); g.refs.push(s);
     });
@@ -609,9 +682,10 @@
       var col = U.famColor(g.fam), sym = O.sym[g.s] || 'circle';
       if (g.cls === 'f' && !/-open$/.test(sym)) sym += '-open';
       if (g.cls === 'l') sym = K.LIMIT_SYMBOL;
+      if (g.cls === 'u') sym = 'x';                       // a nightly point the SALT fit clipped
       var open = /-open$/.test(sym);
       traces.push({ type: 'scatter', mode: 'markers', x: g.x, y: g.y, hoverinfo: 'none',
-        marker: { symbol: sym, size: g.cls === 'l' ? 8 : g.s === 'tns' ? 11 : 8, color: col, opacity: g.cls === 'l' ? 0.7 : g.cls === 'f' ? 0.8 : 0.95,
+        marker: { symbol: sym, size: g.cls === 'l' ? 8 : g.s === 'tns' ? 11 : 8, color: col, opacity: g.cls === 'l' ? 0.7 : g.cls === 'u' ? 0.6 : g.cls === 'f' ? 0.8 : 0.95,
           line: { color: open ? col : card, width: open ? 1.5 : 0.8 } },
         error_y: g.cls === 'l' ? { visible: false } : { type: 'data', array: g.e, visible: true, thickness: 1, width: 0, color: col },
         showlegend: false, cliponaxis: true });
@@ -694,7 +768,7 @@
   }
   function pointHtml(s) {
     var p = s.p, dt = p.t - O.disc, col = U.famColor(p.fam), sym = O.sym[p.s] || 'circle';
-    if (s.lim) sym = K.LIMIT_SYMBOL; else if (p.k === 1 && !/-open$/.test(sym)) sym += '-open';
+    if (s.lim) sym = K.LIMIT_SYMBOL; else if (p.u) sym = 'x'; else if (p.k === 1 && !/-open$/.test(sym)) sym += '-open';
     var h = '<div class="hc-t">' + U.symbolSvg(sym, col).replace('<svg', '<svg width="12" height="12"') + esc(U.srcShort(p.s)) + ' <span class="hc-m" style="font-weight:500">' + esc(p.b) + ' · ' + K.KIND_LABEL[p.k] + '</span></div>' +
       '<div class="hc-r">MJD ' + p.t.toFixed(4) + ' <span class="hc-m">· ' + (dt >= 0 ? '+' : '−') + Math.abs(dt).toFixed(2) + ' d</span></div>';
     if (s.lim) h += '<div class="hc-r">limit ' + U.fx(s.limMag, 2) + ' mag' + (LC.y === 'flux' ? ' <span class="hc-m">· ' + fmtFlux(s.y) + ' nJy</span>' : '') + '</div>';
@@ -719,6 +793,7 @@
     if (nAbove) left.push(nAbove + ' upper limit' + (nAbove > 1 ? 's' : '') + ' above the flux range (zoom out or use magnitudes)');
     if (LC.y === 'mag') left.push('magnitudes for flux > 0 only' + (O.nLowSN ? ' (' + U.fint(O.nLowSN) + ' forced points with S/N < 3 hidden)' : ''));
     if (LC.merge) left.push('lines join all sources per band');
+    if (O.nClip) left.push('× ' + U.plural(O.nClip, 'nightly point') + ' the SALT fit clipped (not used)');
     var right = '';
     if (LC.ticks) {
       if (S.visitsState === 'ready' && near) {
@@ -956,6 +1031,7 @@
     body.onmouseleave = function () { U.hover.hide(); };
   }
 
+  X.objectCards = { fu: fuCardHtml, salt: saltCardHtml, hero: heroHtml };     // for build/test_followup_ui.js
   X.onVisitsChanged = function () { if (S.view === 'object' && O) { O.near = null; updatePlot(); } };
   // ------------------------------------------------------------------ TNS spectra (public, data/spec/NNN.js)
   // Each spectrum is resampled on a uniform grid (w0 + k*dw, Angstrom) and divided by its median

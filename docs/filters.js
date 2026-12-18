@@ -64,7 +64,7 @@
       get: function (i) { return F.typeKey[i]; }, search: true, open: true, show: 8 });
     var jp = C.prefix;
     addCat({ id: 'pre', label: 'Name prefix', values: [{ v: 'SN', label: 'SN · supernova' }, { v: 'AT', label: 'AT · astronomical transient' }]
-      .concat(S.nDp2Only ? [{ v: 'DP2', label: 'DP2 · SALT candidate, not in TNS here' }] : []),
+      .concat(S.nDp2Only ? [{ v: 'DP2', label: S.meta.followup ? 'DP2 · DP2 candidate, not in TNS here' : 'DP2 · SALT candidate, not in TNS here' }] : []),
       get: function (i) { return rows[i][jp]; }, open: true });
     if (C.n_spec !== undefined) {
       var js = C.n_spec;
@@ -166,6 +166,34 @@
         addCat({ id: 'smp', label: 'Catalogue', private: true, open: true, get: function (i) { return X.isDp2Only(i) ? 'dp2' : 'tns'; },
           values: [{ v: 'tns', label: 'TNS objects' }, { v: 'dp2', label: 'DP2 candidates, not in TNS here' }] });
       }
+      // December follow-up of the DP2 candidates (team only; build/dp2_followup.py): class, grouped by level
+      if (C.edp2_fu !== undefined) {
+        var jfu = C.edp2_fu, have = {};
+        for (i = 0; i < S.N; i++) if (rows[i][jfu]) have[rows[i][jfu]] = 1;
+        var fcl = Object.keys(have).filter(function (c) { return X.fuRank(c) != null; }).sort(function (a, b) { return X.fuRank(a) - X.fuRank(b); });
+        var seenLvl = {};
+        F.fuByLevel = {};
+        fcl.forEach(function (c) { var l = X.fuLevel(c); (F.fuByLevel[l] = F.fuByLevel[l] || []).push(c); });
+        addCat({ id: 'fu', label: 'Follow-up class', private: true, open: true, get: function (i) { return rows[i][jfu] || '__none__'; },
+          values: fcl.map(function (c) {
+            var l = X.fuLevel(c), v = { v: c, label: c + (/^N/.test(c) ? ' · new event' : ''), lvl: l };
+            if (!seenLvl[l]) { seenLvl[l] = 1; v.head = l + ' · ' + K.FU_LEVEL_LABEL[l]; }
+            return v;
+          }).concat([{ v: '__none__', label: 'Not on the follow-up list' }]),
+          note: 'Priorities for spectroscopic follow-up from the December 2026 follow-up with the full DP2 release, not classifications. ' +
+            'Click a level to tick all its classes. N: an event that is not in the September list.' });
+        var jco2 = C.edp2_fu_core;
+        addCat({ id: 'fucore', label: 'Follow-up core', private: true, open: false,
+          get: function (i) { return rows[i][jfu] ? (rows[i][jco2] === true ? '1' : '0') : '__none__'; },
+          values: [{ v: '1', label: 'Core: P1 and gold in the v11 refit' }, { v: '0', label: 'Not core' }],
+          note: 'The cleanest set: P1 events that also reach the gold level in the independent v11 refit.' });
+        var jor = C.edp2_fu_orig, orr = Object.keys(K.FU_ORIGIN);
+        var ors = {};
+        for (i = 0; i < S.N; i++) if (rows[i][jor]) ors[rows[i][jor]] = 1;
+        addCat({ id: 'fuorig', label: 'Follow-up origin', private: true, open: false, get: function (i) { return rows[i][jor] || '__none__'; },
+          values: Object.keys(ors).sort(function (a, b) { return (orr.indexOf(a) < 0 ? 99 : orr.indexOf(a)) - (orr.indexOf(b) < 0 ? 99 : orr.indexOf(b)); })
+            .map(function (o) { return { v: o, label: K.FU_ORIGIN[o] || o }; }) });
+      }
       var jtc = C.edp2_tc;
       addCat({ id: 'etc', label: 'EDP2 time-consistent', private: true, open: false,
         values: [{ v: '1', label: 'Time-consistent' }, { v: '0', label: 'No / not applicable' }],
@@ -251,10 +279,18 @@
       addNum({ id: 'elead', label: 'EDP2 lead time', get: gl, edges: linEdges(lq[0] == null ? -30 : lq[0], lq[1] == null ? 30 : lq[1], 24), type: 'float', fmt: fmtNum(1), unit: ' d', private: true, open: false,
         note: 'TNS discovery − first positive EDP2 detection; > 0 means EDP2 saw it first.' });
       if (C.edp2_salt_z !== undefined) {
-        addNum({ id: 'sz', label: 'SALT redshift', get: colGetter('edp2_salt_z'), edges: linEdges(0, 1.0, 20), type: 'float', fmt: fmtNum(3), private: true, open: false,
-          note: 'Photometric redshift from the SALT3 fit (DP2 SALT candidates only).' });
+        var gsz = colGetter('edp2_salt_z');
+        addNum({ id: 'sz', label: 'SALT redshift', get: function (i) { return X.hideSaltZ(i) ? null : gsz(i); }, edges: linEdges(0, 1.0, 20), type: 'float', fmt: fmtNum(3), private: true, open: false,
+          note: 'Redshift of the SALT3 fit (DP2 candidates only).' + (C.edp2_fu_szpub !== undefined && !K.FU_PRIVATE_Z_IN_TABLES ?
+            ' Fits fixed at a redshift that is not public are left out here; their pages show it.' : '') });
         addNum({ id: 'sx1', label: 'SALT x1', get: colGetter('edp2_salt_x1'), edges: linEdges(-3, 3, 24), type: 'float', fmt: fmtNum(2), private: true, open: false });
         addNum({ id: 'sc', label: 'SALT colour c', get: colGetter('edp2_salt_c'), edges: linEdges(-0.3, 0.5, 16), type: 'float', fmt: fmtNum(2), private: true, open: false });
+      }
+      if (C.edp2_fu_s !== undefined) {
+        var gfs = colGetter('edp2_fu_s'), fsq = quantiles(colValues(gfs), [0.02, 0.98]);
+        addNum({ id: 'fus', label: 'Typing score S', get: gfs, edges: linEdges(Math.min(-5, Math.floor(fsq[0] || 0)), Math.max(20, Math.ceil(fsq[1] || 20)), 24), type: 'float', fmt: fmtNum(1),
+          private: true, open: false, note: 'Ia versus core-collapse typing score of the follow-up, free redshift; it passes above ' +
+            ((S.meta.followup || {}).s_pass || 2.79) + '. Values beyond the slider ends fall in the end bins.' });
       }
     }
     // background (unfiltered) histograms
@@ -492,7 +528,7 @@
     }
     return nTot[i];
   };
-  var ASC_DEFAULT = { name: 1, type: 1, group: 1, _sep: 1, disc_mag: 1, edp2_sep: 1 };
+  var ASC_DEFAULT = { name: 1, type: 1, group: 1, _sep: 1, disc_mag: 1, edp2_sep: 1, edp2_fu: 1 };
   F.naturalDir = function (k) { return ASC_DEFAULT[k] || /^t0_/.test(k) ? 1 : -1; };
   F.sortRows = function (idx, key, dir, sep) {
     var get;
@@ -501,7 +537,13 @@
     else if (key === '_npts') get = F.nTot;
     else if (key === 'z' && S.isPrivate && S.C.edp2_salt_z !== undefined) {   // DP2 candidates without a TNS redshift sort by their SALT z
       var jz = S.C.z, js2 = S.C.edp2_salt_z;
-      get = function (i) { var v = S.rows[i][jz]; return v == null || v === '' || (typeof v === 'number' && isNaN(v)) ? S.rows[i][js2] : v; };
+      get = function (i) { var v = S.rows[i][jz]; return v == null || v === '' || (typeof v === 'number' && isNaN(v)) ? (X.hideSaltZ(i) ? null : S.rows[i][js2]) : v; };
+    } else if (key === 'edp2_fu') {                                            // follow-up class in list order (P1a first)
+      var jf = S.C.edp2_fu;
+      get = function (i) { return X.fuRank(S.rows[i][jf]); };
+    } else if (key === 'edp2_salt_z' || key === 'edp2_salt_zerr' || key === 'edp2_fu_specz') {   // K.FU_PRIVATE_Z_IN_TABLES
+      var jzz = S.C[key], hide = key === 'edp2_fu_specz' ? X.hideSpecz : X.hideSaltZ;
+      get = function (i) { return hide(i) ? null : S.rows[i][jzz]; };
     } else { var j = S.C[key]; get = function (i) { return S.rows[i][j]; }; }
     var jd = S.C.disc_mjd;
     var arr = idx.map(function (i) { return [get(i), i]; });
