@@ -63,12 +63,14 @@
     var span = U.isNum(S.discMin) ? U.monthYear(S.discMin) + ' and ' + U.monthYear(S.discMax) : 'the survey period';
     var built = U.fmtBuilt(M.built);
     document.getElementById('view-about').innerHTML = '<article class="wrap"><div class="prose">' +
-      '<p class="eyebrow">About</p><h1>A lightcurve browser for the Rubin EDP2 footprint</h1>' +
-      '<p class="lede">This site gathers the ' + U.fint(S.nTns) + ' transients reported to the Transient Name Server between ' + esc(span) +
+      '<p class="eyebrow">About</p><h1>' + (X.hasSamples() ? 'DP2 supernova samples and the TNS catalogue' : 'A lightcurve browser for the Rubin EDP2 footprint') + '</h1>' +
+      '<p class="lede">' + (X.hasSamples() ? '<a href="#/">Samples</a> shows our Type Ia supernova candidates from Rubin DP2, sorted by priority for spectroscopic follow-up. The <a href="#/tns">TNS catalogue</a> gathers the ' :
+        'This site gathers the ') + U.fint(S.nTns) + ' transients reported to the Transient Name Server between ' + esc(span) +
       ' whose positions fall inside the Rubin EDP2 visit footprint, and overlays every lightcurve we could find for them.</p>' +
       '<p class="note">' + (M.team ? 'Public build with the team-access layer unlocked in this browser' : S.isPrivate ? 'Private build' : 'Public build') +
       (built ? ', made ' + esc(built) : '') + '.</p>' +
       (M.fixture ? '<div class="callout"><strong>Synthetic fixture.</strong> Every name, position and lightcurve in this build is randomly generated for testing.</div>' : '') +
+      (X.hasSamples() ? fuAbout() + saltAbout() : '') +
 
       '<h2>How to use it</h2>' +
       '<p><a href="#/explore">Explore</a> is a faceted browser in the style of single-cell data portals: pick values in the rail on the left, drag the range sliders, and the counts beside every other value update to show what remains. Active filters sit above the results as chips, and the whole state lives in the page URL, so a filtered list can be bookmarked or shared.</p>' +
@@ -96,7 +98,7 @@
       (U.isNum(win.mjd_start) ? '<li>The shaded band is the EDP2 visit window, ' + esc(U.niceDate(win.mjd_start)) + ' to ' + esc(U.niceDate(win.mjd_end)) + ' (MJD ' + U.fx(win.mjd_start, 3) + '–' + U.fx(win.mjd_end, 3) + ').</li>' : '') +
       '</ul>' +
 
-      fuAbout() + saltAbout() +
+      (X.hasSamples() ? '' : saltAbout()) +
       (U.has('host_status') ? hostSection() : '') +
       (notes ? '<h2>Method notes</h2><ul>' + notes + '</ul>' : '') +
       (stats ? '<h2>Cross-match statistics</h2><p>Aggregate numbers from the TNS × EDP2 cross-match. They are derived data products and contain no catalogue rows.</p>' +

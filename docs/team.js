@@ -247,6 +247,14 @@
           });
           return;
         }
+        if (o === K.GALLERY_KEY) {                           // Home gallery cards (docs/samples.js), {row: {t0, dt, p, m, im}}
+          Object.keys(s).forEach(function (n) {
+            var g = s[n];
+            if (!g || typeof g !== 'object' || (g.m && (!U.isNum(g.t0) || !U.isNum(g.dt) || !g.p)) ||
+                (g.im != null && !/^data:image\/webp;base64,[A-Za-z0-9+/=]+$/.test(g.im))) throw new Error('unexpected ' + name + ' gallery card');
+          });
+          return;
+        }
         Object.keys(s).forEach(function (k) {
           if (k === 'edp2_salt') {                       // SALT3 model {t0, dt, m: {band: [nJy]}, bl: {band: nJy}}
             if (!s[k] || !U.isNum(s[k].t0) || !U.isNum(s[k].dt) || !s[k].m || typeof s[k].m !== 'object') throw new Error('unexpected ' + name + ' SALT model');

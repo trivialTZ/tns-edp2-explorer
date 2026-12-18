@@ -330,7 +330,7 @@ catalog  {"v":1,
           "salt":{n, tiers, nested, in_catalogue, dp2_only, tns_outside, new_fits, mi621, hosts, xshard_base},
           "followup":{n, levels, classes, by_cls, by_level, by_origin, by_fit, by_img, n_core, n_core_p1, n_new,
                       n_specz, n_specz_public, n_specz_private, n_specz_p1, n_fixed_private, n_on_tns, n_new_tns,
-                      n_new_rows, n_with_fit, n_sptype, sptype_src, s_pass, s_sp_pass, source, date}}   // optional: follow-up list below
+                      n_new_rows, n_with_fit, gallery, n_sptype, sptype_src, s_pass, s_sp_pass, source, date}}   // optional: follow-up list below
 lc-NNN   {"2025abc": {"edp2_dia": LC, "edp2_fp": LC}, ...,  // LC as in section 2; {} if none
           "_hosts": {"2025xyz": "data:image/webp;base64,..."},   // optional: figures of encrypted-only host rows
           "_stamps": {"2025abc": "data:image/webp;base64,..."}}  // optional: DP2 deep-coadd stamps (edp2_stamp)
@@ -397,6 +397,12 @@ whose counts disagree with the list.
 - Shard entries for list rows (TNS rows too): `edp2_night` = the nightly points that fit took as input,
   with note `n=<visits>; not used by the fit (outlier clip)` where its clip dropped the point, and
   `edp2_salt` = that fit's model (absent when there is no fit).
+- Home gallery (`build/dp2_followup.py` `gallery_shards`, `docs/samples.js`): extra shards after the last one that
+  holds rows carry no objects but one key, `_gallery`: `{row name: {t0, dt, p, m, im}}`. `t0` = MJD of the first
+  model night, `m` = `{band: [model flux every dt days]}`, `p` = `{band: [[days after t0, flux, error, used 1|0]]}`
+  for nights within 15 d of the model, both in nJy with the fit's per-band baseline removed and rounded to 2-3
+  significant digits; `im` = the DP2 stamp as a WebP data URI. `followup.gallery` = `{level: [shard numbers]}`
+  (10000 + NNN). A row without a fit has only `im`.
 - Non-public redshifts: the owner allows them in the team layer. Object pages always show them with their
   label and "not public, do not redistribute". `docs/app.js` `K.FU_PRIVATE_Z_IN_TABLES` (one constant;
   `true`, the owner's choice of 2026-12-18) decides tables: when false, Explore columns, the SALT-z filter and histogram, redshift

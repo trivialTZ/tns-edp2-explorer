@@ -8,7 +8,7 @@ const assert = require('assert');
 const docs = path.join(__dirname, '../docs');
 
 function load(files) {
-  const el = () => ({ innerHTML: '', textContent: '', hidden: false, style: {}, setAttribute() {}, appendChild() {}, addEventListener() {},
+  const el = () => ({ innerHTML: '', textContent: '', hidden: false, style: {}, setAttribute() {}, getAttribute: () => null, appendChild() {}, addEventListener() {},
     classList: { add() {}, toggle() {}, remove() {} }, querySelector: () => null });
   const views = {};
   const document = { head: el(), body: el(), documentElement: el(), readyState: 'complete', createElement: el, addEventListener() {},
@@ -48,7 +48,7 @@ const meta = { mode: 'private', team: true, sources: {}, followup: { n: 4, by_le
   n_sptype: 1, sptype_src: 'SURVEY X spectrum (not public)', s_pass: 2.79, s_sp_pass: 6.38 } };
 
 function setup(inTables) {
-  const app = load(['app.js', 'filters.js', 'object.js', 'home.js', 'about.js']);
+  const app = load(['app.js', 'filters.js', 'object.js', 'home.js', 'samples.js', 'about.js']);
   const X = app.X, S = X.S;
   X.K.FU_PRIVATE_Z_IN_TABLES = inTables;
   S.meta = JSON.parse(JSON.stringify(meta)); S.cols = cols; S.rows = rows.map(r => r.slice()); S.N = rows.length; S.isPrivate = true; S.srcKeys = [];
@@ -125,19 +125,42 @@ assert(X.objectCards.hero(5).includes('#/object/2025ad'), 'TNS object on this si
 assert(X.objectCards.hero(0).includes('Follow-up P1a') && !/edp2_fu/.test(X.objectCards.hero(0)), 'TNS hero: pill, no raw follow-up columns');
 
 // ---- Home and About
-const home = X.homeFuSection();
-assert(home.includes('fu=P1a&amp;fu=NP1b') && home.includes('Top priority') && !home.includes('undefined'), 'Home level cards link to their classes');
+const P = X.samples;
+let smp = P.resolve('P1');
+eq(names(S, smp.rows), ['2025aa', '2025ab'], 'sample P1 is its classes');
+assert.strictEqual(P.query(smp), 'fu=P1a&fu=NP1b');
+eq(names(S, run(F, P.query(smp, 'edp2_fu')).result), ['2025aa', '2025ab'], 'the sample as an Explore list, in gallery order');
+eq(names(S, P.resolve('NP1b').rows), ['2025ab'], 'one class');
+eq(names(S, P.resolve('core').rows), ['2025aa'], 'core');
+eq(names(S, run(F, P.query(P.resolve('core'))).result), ['2025aa'], 'core as an Explore list');
+assert.strictEqual(P.resolve('nonsense').key, 'P1', 'unknown sample: the first level');
+assert.strictEqual(P.resolve(null).key, 'P1');
+eq([P.resolve('P3').cls, P.resolve('P3-sept').cls, P.resolve('P3-sept').key], [null, 'P3', 'P3-sept'], 'a class named like its level has its own address');
+eq([P.resolve('hold').rows.length, P.resolve('Nhold').key], [1, 'Nhold']);
+assert(P.tab('P1').includes('#/samples/P1"') && P.tab('P1').includes('Top priority') && !P.tab('P1').includes('undefined'));
+let gc = P.card(4);
+assert(gc.includes('on page') && !gc.includes('0.3123') && gc.includes('Ia (secure)') && gc.includes('not public'), 'gallery card hides a non-public z with the switch off');
+assert(P.card(0).includes('0.0512') && !P.card(0).includes('zpriv'), 'public spec-z on a card');
+const item = { t0: 60790, dt: 2, m: { g: [0, 50, 100, 60, 20] }, p: { g: [[4, 98, 5, 1], [6, 300, 5, 0], [2, 40, 80, 1]] } };
+const svg = P.lcSvg(item, 60794);
+assert(svg.includes('<circle') && svg.includes('l5 5m0 -5l-5 5') && svg.includes('peak') && !/NaN|undefined/.test(svg), 'card light curve: point, clipped point, peak');
+assert.strictEqual((svg.match(/<circle/g) || []).length, 1, 'a point with an error above half the model peak is not drawn');
+assert.strictEqual(P.lcSvg({}, null), '', 'no fit: no curve');
+assert.strictEqual(run(F, '').sortKey, 'edp2_fu', 'Explore lists the samples first by default');
+eq(names(S, F.last.result).slice(0, 3), ['2025aa', '2025ab', '771000000000000001']);
 const html1 = (function () { const a = setup(false); a.X.views.about.init(); return Object.values(a.app.views).map(e => e.innerHTML).join(''); })();
 assert(html1.includes('not classifications') && html1.includes('no AGN, TDE or SLSN') && html1.includes('never used to select'), 'About caveats');
 assert(html1.includes('2 that are not public') && html1.includes('must not be passed on') && html1.includes('show “on page”'), 'About: non-public count and the marker');
 assert(!/left out/i.test(html1) && !html1.includes('undefined'), 'nothing about left-out rows');
 assert(html1.includes('1 list event also has a type read from a spectrum of the supernova that is not public') && html1.includes('does not change the class'), 'About: spectrum types');
 assert(html1.includes('priorities for spectroscopic follow-up, not classifications'), 'About: priorities, not classifications');
+assert(html1.indexOf('DP2 follow-up priorities') < html1.indexOf('How to use it') && html1.split('DP2 follow-up priorities').length === 2, 'About: the samples come first, once');
 
 // ---- switch on: values everywhere
 ({ X, S, F } = setup(true));
 assert(!X.hideSpecz(4) && !X.hideSaltZ(4));
 assert.strictEqual(F.byId.sz.get(4), PRIV_Z);
+assert(X.samples.card(4).includes('0.3123') && X.samples.card(4).includes('spec, not public') && X.samples.card(4).includes('Do not redistribute'), 'gallery card shows the non-public z with its label');
 eq(names(S, run(F, 'sz=0.3..0.32').result), ['771000000000000001'], 'filterable when the switch is on');
 const html2 = (function () { const a = setup(true); a.X.views.about.init(); return Object.values(a.app.views).map(e => e.innerHTML).join(''); })();
 assert(html2.includes('must not be passed on') && !html2.includes('show “on page”'));

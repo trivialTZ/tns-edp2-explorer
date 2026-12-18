@@ -206,6 +206,34 @@ class Columns(FollowupBase):
         self.assertNotIn(ID["nofit"], xsh[1])                               # no points and no model: no entry
         self.assertEqual(set(xsh[1][ID["new_none"]]), {"edp2_night", "edp2_salt"})
 
+    def test_gallery_shards(self):
+        """Home gallery: every list event once, own shards per level after the row shards, baseline removed."""
+        F = self.load()
+        gal, where = FU.gallery_shards(F, 2, {"2025took": b"RIFFxxxxWEBP"})
+        self.assertEqual(sorted(gal), list(range(2, 2 + len(gal))))                     # contiguous after the row shards
+        self.assertEqual(sorted(n for v in where.values() for n in v), [D.XSHARD_BASE + k for k in sorted(gal)])
+        cards = {}
+        for k, g in gal.items():
+            self.assertEqual(list(g), [FU.GALLERY_KEY])
+            self.assertFalse(set(cards) & set(g[FU.GALLERY_KEY]))
+            cards.update(g[FU.GALLERY_KEY])
+        self.assertEqual(set(cards), set(F["L"]["row"]))
+        for lv, shards in where.items():
+            rows = [r for n in shards for r in gal[n - D.XSHARD_BASE][FU.GALLERY_KEY]]
+            self.assertEqual({FU.level(F["by_row"][r]["cls"]) for r in rows}, {lv})
+            self.assertEqual([FU.class_key(F["by_row"][r]["cls"]) for r in rows], sorted(FU.class_key(F["by_row"][r]["cls"]) for r in rows))
+        c = cards["2025took"]
+        self.assertTrue(c["im"].startswith("data:image/webp;base64,"))
+        self.assertEqual(c["t0"], 60780.0)
+        self.assertEqual(c["m"]["r"], [0, 200, 400])                                    # flux_sn every 2nd day, no baseline
+        self.assertEqual(c["p"]["r"][0], [10.0, 995, 50, 1])                            # 1000 nJy minus the 5 nJy baseline
+        self.assertEqual([p[3] for p in c["p"]["i"]], [1, 0])          # the clipped night keeps its mark; the last is past the window
+        self.assertNotIn("m", cards[ID["nofit"]])                                       # no fit: no curve
+        json.dumps(gal, allow_nan=False)
+
+    def test_sig(self):
+        self.assertEqual([FU._sig(x) for x in (0, 1234.5, -0.012345, 9.996, float("nan"))], [0, 1230, -0.0123, 10, None])
+
 
 class Refusals(FollowupBase):
     def test_untranslated_text(self):

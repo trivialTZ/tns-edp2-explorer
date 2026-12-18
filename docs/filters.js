@@ -510,7 +510,7 @@
       }
     }
     var sk = st.sort, dir;
-    if (!sk) sk = sep ? '_sep' : '_npts';
+    if (!sk) sk = sep ? '_sep' : U.has('edp2_fu') ? 'edp2_fu' : '_npts';      // the DP2 samples first when they are on hand
     if (sk === '_sep' && !sep) sk = '_npts';
     if (sk !== '_sep' && sk !== 'name' && sk !== '_npts' && !U.has(sk)) sk = '_npts';
     dir = st.dir === 'asc' ? 1 : st.dir === 'desc' ? -1 : F.naturalDir(sk);
@@ -547,7 +547,13 @@
     } else { var j = S.C[key]; get = function (i) { return S.rows[i][j]; }; }
     var jd = S.C.disc_mjd;
     var arr = idx.map(function (i) { return [get(i), i]; });
-    function tie(i1, i2) { return (S.rows[i2][jd] || 0) - (S.rows[i1][jd] || 0) || i1 - i2; }
+    function tie(i1, i2) {
+      if (key === 'edp2_fu') {                                                 // within a class: high typing score first; off the list: most data first
+        var js = S.C.edp2_fu_s, s1 = S.rows[i1][js], s2 = S.rows[i2][js], d = (U.isNum(s2) ? s2 : -1e9) - (U.isNum(s1) ? s1 : -1e9) || F.nTot(i2) - F.nTot(i1);
+        if (d) return d;
+      }
+      return (S.rows[i2][jd] || 0) - (S.rows[i1][jd] || 0) || i1 - i2;
+    }
     arr.sort(function (a, b) {
       var x = a[0], y = b[0];
       var xn = x == null || x === '' || (typeof x === 'number' && isNaN(x));

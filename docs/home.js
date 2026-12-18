@@ -1,4 +1,6 @@
-/* TNS x EDP2 Explorer — Home view. */
+/* TNS x EDP2 Explorer — the TNS catalogue page (#/tns).
+ * With the DP2 samples on hand Home is docs/samples.js and this is a page of its own. While they are locked, or on a
+ * build without them, Home shows this page: under a short note on the DP2 samples, or with its own title. */
 (function () {
   'use strict';
   var X = window.TNSXApp, S = X.S, U = X.U, K = X.K;
@@ -13,30 +15,45 @@
     if (!out.length) return 'several surveys';
     return out.length === 1 ? out[0] : out.slice(0, -1).join(', ') + ' and ' + out[out.length - 1];
   }
-  function render() {
-    var root = document.getElementById('view-home');
+  // Home while the DP2 samples are locked: what they are and how to open them. No counts: those are DP2 results.
+  function lockedHero() {
+    return '<header class="smp-hero"><p class="eyebrow">Rubin DP2 · for data-rights holders</p>' +
+      '<h1>Type Ia supernova candidates from Rubin DP2</h1>' +
+      '<p class="lede">This site’s main content is a set of candidate samples from the second Rubin data preview, with light curves, SALT3 fits and images. ' +
+      'DP2 is proprietary, so the samples are stored encrypted and open with the team password. The TNS catalogue below is public.</p>' +
+      '<div class="hero-actions"><button type="button" class="btn btn-primary btn-lg" id="home-unlock">' + U.icon('lock', 2) + 'Unlock the DP2 samples</button>' +
+      '<a class="btn btn-lg" href="#/explore">Explore the public catalogue</a></div></header>';
+  }
+  function heroHtml(span) {
+    var lede = U.fint(S.nTns) + ' transients reported to the Transient Name Server between ' + esc(span.replace(' – ', ' and ')) +
+      ', each inside the area Rubin observed for its second data preview. Every page overlays photometry from ' + esc(surveysPhrase()) + ' on one flux scale.' +
+      (S.meta.team ? ' Team access is unlocked, so pages add proprietary Rubin DP2 catalogue photometry.' :
+        S.isPrivate ? ' This private build adds proprietary Rubin DP2 catalogue photometry.' : '');
+    var search = '<div class="hero-search"><div class="spot"><div class="spot-field">' + U.icon('search', 2) +
+      '<input type="search" id="hero-q" placeholder="Search a TNS name, internal name, Rubin diaObjectId or “RA Dec”" aria-label="Search transients" autocomplete="off" spellcheck="false"></div>' +
+      '<ul class="suggest" id="hero-suggest" hidden></ul></div></div>';
+    var tnsOnly = X.hasSamples() ? '#/explore?pre=SN&amp;pre=AT&amp;sort=_npts' : '#/explore';
+    var act = '<div class="hero-actions"><a class="btn btn-primary btn-lg" href="' + tnsOnly + '">Explore all ' + U.fint(S.nTns) + ' ' + U.icon('arrow', 2) + '</a>' +
+      '<button type="button" class="btn btn-lg" id="hero-random">' + U.icon('shuffle', 1.8) + 'Random transient</button></div>';
+    if (X.teamOffer()) {
+      return lockedHero() + '<section class="section" aria-labelledby="h-tns"><div class="section-head"><h2 id="h-tns">The public TNS catalogue</h2><p>' + lede + '</p></div>' +
+        search.replace('hero-search', 'hero-search tns-search') + act.replace('btn btn-primary btn-lg', 'btn').replace('btn btn-lg', 'btn') + '</section>';
+    }
+    return '<div class="hero"><div><p class="eyebrow" style="margin-bottom:20px">' + (X.hasSamples() ? 'TNS catalogue' : 'Rubin EDP2 × Transient Name Server') + '</p>' +
+      '<h1>Lightcurves for every TNS transient in the Rubin EDP2 footprint</h1></div>' + '<p class="lede">' + lede + '</p>' + search + act + '</div>';
+  }
+  function render(root) {
     var span = U.isNum(S.discMin) ? U.monthYear(S.discMin).replace(' ', ' ') + ' – ' + U.monthYear(S.discMax) : '';
     var srcN = Object.keys(S.meta.sources || {}).length;
     var surveys = [];
     Object.keys(S.meta.sources || {}).forEach(function (k) { var sv = S.meta.sources[k].survey; if (sv && surveys.indexOf(sv) < 0) surveys.push(sv); });
     var pct = S.nTns ? Math.round(1000 * S.nTyped / S.nTns) / 10 : 0;
-    root.innerHTML = '<div class="wrap">' +
-      '<div class="hero"><div><p class="eyebrow" style="margin-bottom:20px">Rubin EDP2 × Transient Name Server</p>' +
-      '<h1>Lightcurves for every TNS transient in the Rubin EDP2 footprint</h1></div>' +
-      '<p class="lede">' + U.fint(S.nTns) + ' transients reported to the Transient Name Server between ' + esc(span.replace(' – ', ' and ')) +
-      ', each inside the area Rubin observed for its second data preview. Every page overlays photometry from ' + esc(surveysPhrase()) + ' on one flux scale.' +
-      (S.meta.team ? ' Team access is unlocked, so pages add proprietary Rubin DP2 catalogue photometry.' :
-        S.isPrivate ? ' This private build adds proprietary Rubin DP2 catalogue photometry.' : '') + '</p>' +
-      '<div class="hero-search"><div class="spot"><div class="spot-field">' + U.icon('search', 2) +
-      '<input type="search" id="hero-q" placeholder="Search a TNS name, internal name, Rubin diaObjectId or “RA Dec”" aria-label="Search transients" autocomplete="off" spellcheck="false"></div>' +
-      '<ul class="suggest" id="hero-suggest" hidden></ul></div></div>' +
-      '<div class="hero-actions"><a class="btn btn-primary btn-lg" href="#/explore">Explore all ' + U.fint(S.N) + ' ' + U.icon('arrow', 2) + '</a>' +
-      '<button type="button" class="btn btn-lg" id="hero-random">' + U.icon('shuffle', 1.8) + 'Random transient</button></div></div>' +
+    root.innerHTML = '<div class="wrap">' + heroHtml(span) +
       '<div class="stats">' +
       stat(U.fint(S.nTns), 'Transients', span ? 'discovered ' + span : '') +
       stat(U.fint(srcN), 'Photometry sources', surveysPhrase().replace(/^./, function (c) { return c.toUpperCase(); })) +
       stat(U.fint(S.totalPoints), 'Photometry points', 'detections, forced photometry and limits') +
-      stat(U.fint(S.nTyped), 'Spectroscopically typed', pct + '% carry a TNS classification') + '</div>' + fuSection() + saltSection() +
+      stat(U.fint(S.nTyped), 'Spectroscopically typed', pct + '% carry a TNS classification') + '</div>' +
       '<section class="section" aria-labelledby="h-sky"><div class="section-head"><h2 id="h-sky">The sky</h2>' +
       '<p>Every transient on a Mollweide projection of the celestial sphere, east to the left. Narrow it by survey region or by what an object has; click a dot to open its lightcurve.</p></div>' +
       '<div class="card map-card"><div class="sky-tools" id="sky-tools"></div>' +
@@ -55,11 +72,13 @@
     renderSkyTools();
     wireSkyTools();
     drawMap();                     // counts and legend now; the map itself once Plotly loads
+    var ub = $('#home-unlock');
+    if (ub) ub.addEventListener('click', function () { if (X.team && X.team.openDialog) X.team.openDialog(); });
     $('#hero-random').addEventListener('click', function () {
       var pool = [];
-      for (var i = 0; i < S.N; i++) if (S.srcKeys.some(function (s) { return U.V(i, 'n_' + s) > 0; })) pool.push(i);
+      for (var i = 0; i < S.N; i++) if (!X.isDp2Only(i) && S.srcKeys.some(function (s) { return U.V(i, 'n_' + s) > 0; })) pool.push(i);
       if (!pool.length) pool = null;
-      var i2 = pool ? pool[Math.floor(Math.random() * pool.length)] : Math.floor(Math.random() * S.N);
+      var i2 = pool ? pool[Math.floor(Math.random() * pool.length)] : Math.floor(Math.random() * S.nTns);
       X.go('#/object/' + encodeURIComponent(U.V(i2, 'name')));
     });
     drawHist();
@@ -67,59 +86,6 @@
     drawLead();
     wireLead();
     H.rendered = true;
-  }
-  // Team only: the December follow-up of the DP2 candidates (build/dp2_followup.py), one card per level linking to Explore.
-  function fuSection() {
-    var m = S.meta.followup;
-    if (!m || !U.has('edp2_fu')) return '';
-    var per = {}, cls = {};
-    K.FU_LEVELS.forEach(function (l) { per[l] = [0, 0]; cls[l] = {}; });
-    for (var r = 0; r < S.N; r++) {
-      var c = X.fuClass(r), l = X.fuLevel(c);
-      if (!l) continue;
-      per[l][X.isDp2Only(r) ? 1 : 0]++;
-      cls[l][c] = (cls[l][c] || 0) + 1;
-    }
-    var card = function (l) {
-      var a = per[l], tot = (a[0] + a[1]) || 1, cs = Object.keys(cls[l]).sort(function (x, y) { return X.fuRank(x) - X.fuRank(y); });
-      var q = cs.map(function (c) { return 'fu=' + encodeURIComponent(c); }).join('&amp;');
-      return '<a class="card src-card salt-tier" href="#/explore?' + q + '"><div class="top"><b>' + esc(l) + ' · ' + esc(K.FU_LEVEL_LABEL[l]) + '</b></div>' +
-        '<div class="stat" style="padding:0"><div class="v">' + U.fint(a[0] + a[1]) + '</div></div><p class="muted" style="margin:0">' + esc(K.FU_LEVEL_SUB[l]) + '</p>' +
-        '<p class="fu-cls-list">' + cs.map(function (c) { return esc(c) + ' <b>' + U.fint(cls[l][c]) + '</b>'; }).join(' · ') + '</p>' +
-        '<div class="salt-bar" role="img" aria-label="' + a[0] + ' in the TNS list, ' + a[1] + ' DP2 only"><i style="width:' + (100 * a[0] / tot).toFixed(1) + '%"></i></div>' +
-        '<div class="salt-split"><span><b>' + U.fint(a[0]) + '</b> TNS</span><span><b>' + U.fint(a[1]) + '</b> DP2 only</span></div></a>';
-    };
-    return '<section class="section" aria-labelledby="h-fu"><div class="section-head"><h2 id="h-fu">DP2 follow-up priorities <span class="pill private" style="vertical-align:middle">team only</span></h2>' +
-      '<p>A December 2026 follow-up of the SALT candidates below with the full DP2 release ranks ' + U.fint(m.n) + ' events for spectroscopic follow-up. ' +
-      'The priorities rest on light curves, an image check and host redshifts; they are not classifications. ' + U.fint(m.n_core_p1 || m.n_core) + ' of the P1 events are <a href="#/explore?fucore=1">core</a>, ' +
-      'the cleanest set, and ' + U.fint(m.n_new) + ' events are new since September. <a href="#/about">How the classes are set</a>.</p></div>' +
-      '<div class="src-grid fu-grid">' + K.FU_LEVELS.filter(function (l) { return per[l][0] + per[l][1]; }).map(card).join('') + '</div></section>';
-  }
-  // Team only: the DP2 SALT-pass candidates (build/dp2_salt.py), with links to each nested tier in Explore.
-  function saltSection() {
-    var m = S.meta.salt;
-    if (!m || !m.nested) return '';
-    var link = function (t) { return '#/explore?salt=' + t; };   // tiers are nested in the filter: salt=good is strict + good
-    // per nested tier: how many of its candidates are already TNS objects on this site, and how many are DP2-only
-    var split = { strict: [0, 0], good: [0, 0], broad: [0, 0] };
-    for (var r = 0; r < S.N; r++) {
-      var tr = X.saltTier(r); if (!tr) continue;
-      var k = X.isDp2Only(r) ? 1 : 0;
-      for (var q = K.SALT_TIERS.indexOf(tr); q < K.SALT_TIERS.length; q++) split[K.SALT_TIERS[q]][k]++;
-    }
-    var card = function (t, sub) {
-      var a = split[t], tot = (a[0] + a[1]) || 1;
-      return '<a class="card src-card salt-tier" href="' + link(t) + '"><div class="top"><b>' + esc(K.SALT_LABEL[t]) + '</b><span class="pill private">team only</span></div>' +
-        '<div class="stat" style="padding:0"><div class="v">' + U.fint(m.nested[t]) + '</div></div><p class="muted" style="margin:0">' + esc(sub) + '</p>' +
-        '<div class="salt-bar" role="img" aria-label="' + a[0] + ' in the TNS list, ' + a[1] + ' DP2 only"><i style="width:' + (100 * a[0] / tot).toFixed(1) + '%"></i></div>' +
-        '<div class="salt-split"><span><b>' + U.fint(a[0]) + '</b> in the TNS list</span><span><b>' + U.fint(a[1]) + '</b> DP2 only</span></div></a>';
-    };
-    return '<section class="section" aria-labelledby="h-salt"><div class="section-head"><h2 id="h-salt">DP2 SALT candidates</h2>' +
-      '<p>Supernova candidates from a SALT3 fit of every object in the whole-DP2 search. The tiers are nested and measure fit quality, not type: a candidate is not a confirmed SN Ia. ' +
-      U.fint(m.in_catalogue) + ' are TNS objects already on this site, where they carry the fit; the other ' + U.fint(m.dp2_only) + ' appear as DP2 pages of their own' +
-      (m.tns_outside ? ' (' + U.fint(m.tns_outside) + ' of them lie within 2″ of a TNS object outside this catalogue)' : '') + '.</p></div>' +
-      '<div class="src-grid salt-grid">' + card('strict', 'the tightest cut (the search’s tier_cosmo)') + card('good', 'includes strict; tighter peak time and early and late coverage') +
-      card('broad', 'every fit passing the complete quality rule') + '</div></section>';
   }
   function stat(v, k, d) {
     return '<div class="card stat"><div class="v">' + v + '</div><div class="k">' + esc(k) + '</div>' + (d ? '<div class="d">' + esc(d) + '</div>' : '') + '</div>';
@@ -224,7 +190,7 @@
     var W = Math.max(320, svg.clientWidth || 900), Hh = 200, ml = 40, mr = 8, mt = 22, mb = 26;
     var jd = S.C.disc_mjd, d0 = Math.floor(S.discMin), d1 = Math.ceil(S.discMax) + 1, bw = 7;
     var nb = Math.ceil((d1 - d0) / bw), h = new Array(nb).fill(0);
-    for (var i = 0; i < S.N; i++) { var v = S.rows[i][jd]; if (U.isNum(v)) h[Math.min(nb - 1, Math.floor((v - d0) / bw))]++; }
+    for (var i = 0; i < S.N; i++) { var v = X.isDp2Only(i) ? null : S.rows[i][jd]; if (U.isNum(v)) h[Math.min(nb - 1, Math.floor((v - d0) / bw))]++; }
     var mx = Math.max.apply(null, h.concat([1]));
     var st = mx > 400 ? 200 : mx > 200 ? 100 : mx > 80 ? 50 : mx > 40 ? 20 : mx > 16 ? 10 : 5;
     var top = Math.ceil(mx / st) * st, pw = W - ml - mr, ph = Hh - mt - mb;
@@ -275,7 +241,7 @@
       var b = e.target.closest('rect.bar');
       if (!b) return;
       var k = +b.getAttribute('data-k'), a = H.hist.d0 + k * H.hist.bw;
-      X.go('#/explore?disc=' + U.isoDate(a) + '..' + U.isoDate(a + H.hist.bw - 1));
+      X.go('#/explore?' + (S.nDp2Only ? 'pre=SN&pre=AT&' : '') + 'disc=' + U.isoDate(a) + '..' + U.isoDate(a + H.hist.bw - 1));
     });
   }
 
@@ -528,26 +494,32 @@
     });
   }
 
-  var onResize = U.debounce(function () { if (S.view === 'home' && H.rendered) { drawHist(); drawLead(); } }, 150);
+  var onResize = U.debounce(function () { if (H.rendered && S.view === H.view) { drawHist(); drawLead(); } }, 150);
   window.addEventListener('resize', onResize);
 
-  X.homeFuSection = fuSection;      // for build/test_followup_ui.js
-  X.views.home = {
+  function show(view) {
+    document.title = (view === 'tns' ? 'TNS catalogue · ' : '') + 'TNS EDP2 Explorer';
+    if (!H.rendered) {
+      H.view = view;
+      render(document.getElementById('view-' + view));
+      U.idle(loadSparks);
+      X.ensurePlotly().then(drawMap).catch(function () {
+        var el = $('#skymap');
+        if (el) el.innerHTML = '<div class="lc-msg">The sky map needs Plotly from cdn.jsdelivr.net, which did not load.</div>';
+      });
+    } else {
+      drawHist();
+      drawLead();
+      if (window.Plotly && H.mapDrawn) window.Plotly.Plots.resize($('#skymap'));
+    }
+  }
+  function onTheme() { if (H.mapDrawn) drawMap(); drawSparks(); }
+  X.tnsHome = { show: function () { show('home'); }, onTheme: onTheme };      // Home without the DP2 samples (docs/samples.js)
+  X.views.tns = {
     show: function () {
-      document.title = 'TNS EDP2 Explorer';
-      if (!H.rendered) {
-        render();
-        U.idle(loadSparks);
-        X.ensurePlotly().then(drawMap).catch(function () {
-          var el = $('#skymap');
-          if (el) el.innerHTML = '<div class="lc-msg">The sky map needs Plotly from cdn.jsdelivr.net, which did not load.</div>';
-        });
-      } else {
-        drawHist();
-        drawLead();
-        if (window.Plotly && H.mapDrawn) window.Plotly.Plots.resize($('#skymap'));
-      }
+      if (!X.hasSamples()) { X.replace('#/'); return; }                        // there Home already is this page
+      show('tns');
     },
-    onTheme: function () { if (H.mapDrawn) drawMap(); drawSparks(); }
+    onTheme: onTheme
   };
 })();

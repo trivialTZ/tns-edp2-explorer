@@ -377,7 +377,7 @@ def load_followup(salt: dict | None, cat: pd.DataFrame) -> dict | None:
 def salt_parts(salt: dict, cat: pd.DataFrame, have: set[str], fu: dict | None = None) -> dict:
     """DP2 SALT candidates (build/dp2_salt.py), shared by the encrypted layer and the private build:
     xf (DP2-only rows, xcols(fu)), dp2 {name: (stamp webp, bands)}, tns_sh {catalogue shard: {name: {edp2_salt}}},
-    xsh {extra shard k: {id: {edp2_night, edp2_salt}}}, dh (DP2 host-run rows not already shown; `have`),
+    xsh {extra shard k: {id: {edp2_night, edp2_salt}}; the last ones hold the Home gallery instead}, dh (DP2 host-run rows not already shown; `have`),
     n_sept (the first n_sept rows of xf are the September DP2 rows). With the follow-up (fu), its new events
     without a TNS row are appended to xf, and list rows carry its fit, nightly points and model."""
     xf = D.extra_frame(salt)
@@ -400,6 +400,12 @@ def salt_parts(salt: dict, cat: pd.DataFrame, have: set[str], fu: dict | None = 
     desc = D.SOURCE["edp2_night"]["desc"]
     if fu is not None:
         FU.apply_shards(fu, tns_sh, xsh, cat_shard, xf.set_index("name")["shard"])
+        rows = fu["L"]["row"]                                          # the Home gallery, in extra shards after the rows'
+        st = {**dp2, **ST.dp2_images(rows[fu["L"]["on_tns"]])}
+        gal, fu["gallery"] = FU.gallery_shards(fu, len(xsh), {n: st[n][0] for n in rows if n in st})
+        print(f"[followup] gallery: {len(rows)} events in {len(gal)} extra shards, "
+              f"{sum('im' in o for g in gal.values() for o in g[FU.GALLERY_KEY].values())} with a DP2 stamp")
+        xsh.update(gal)
         for r in fu["L"][fu["L"]["on_tns"]].to_dict("records"):        # TNS rows now show the fit's nightly input too
             if r["diaObjectId"] in fu["nights"] and r["row"] in cat_shard.index:
                 n_obj, n_pts = n_obj + 1, n_pts + fu["nights"][r["diaObjectId"]][0]

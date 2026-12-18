@@ -3,9 +3,9 @@
  * Vanilla JS, no build step. Data arrives through <script> tags that call
  * window.TNSX (SCHEMA.md section 2), so the site works over https and from file://.
  * Modules share one internal namespace, window.TNSXApp:
- *   app.js (this file) · team.js · filters.js · explore.js · home.js · object.js · about.js
+ *   app.js (this file) · team.js · filters.js · explore.js · home.js (TNS page) · samples.js (DP2 samples) · object.js · about.js
  * team.js adds the password-unlocked EDP2 layer (X.team); without it the site is public only.
- * Routes:  #/  ·  #/explore?<filters>  ·  #/object/<name>  ·  #/classifiers  ·  #/data  ·  #/about
+ * Routes:  #/  ·  #/samples/<level, class or core>  ·  #/tns  ·  #/explore?<filters>  ·  #/object/<name>  ·  #/classifiers  ·  #/data  ·  #/about
  */
 (function () {
   'use strict';
@@ -19,6 +19,7 @@
     TICK_RADIUS_DEG: 1.75,    // pointing ticks: visit centre within this radius
     DEFAULT_MATCH_R: 2.0,     // arcsec, common.MATCH_RADIUS_AS
     SHARD_SIZE: 100,
+    GALLERY_KEY: '_gallery',  // team-only shards that hold the Home gallery instead of objects (build/dp2_followup.py gallery_shards)
     XSHARD_BASE: 10000,       // shard >= this: a team-only row (DP2 SALT candidate), data/edp2/xNNN.js only (build/dp2_salt.py)
     MJD_UNIX: 40587,          // MJD of 1970-01-01
     DEFAULT_CONE_AS: 10,
@@ -618,6 +619,10 @@
       b.innerHTML = U.icon('lock', 2) + '<span>' + U.esc(K.PRIVATE_BANNER) + '</span>';
       b.hidden = false;
     }
+    if (X.hasSamples && X.hasSamples()) {                        // Home shows the DP2 samples; the TNS catalogue gets its own page
+      U.$all('.nav a[data-nav="home"]').forEach(function (a) { a.textContent = 'Samples'; });
+      U.$all('.nav a[data-nav="tns"]').forEach(function (a) { a.hidden = false; });
+    }
     if (S.meta.fixture) {
       var mb = document.getElementById('mode-badge');
       mb.textContent = 'Synthetic fixture';
@@ -679,20 +684,25 @@
       return;
     } else if (h.indexOf('#/explore') === 0) {
       name = 'explore'; arg = h.indexOf('?') >= 0 ? h.slice(h.indexOf('?') + 1) : '';
-    } else if (h.indexOf('#/about') === 0) name = 'about';
+    } else if (h.indexOf('#/samples') === 0) {                     // Home at one DP2 sample (docs/samples.js)
+      arg = h.slice(10).split('?')[0];
+      try { arg = decodeURIComponent(arg); } catch (e) { /* keep raw */ }
+    } else if (h.indexOf('#/tns') === 0) name = 'tns';
+    else if (h.indexOf('#/about') === 0) name = 'about';
     else if (h.indexOf('#/data') === 0) name = 'data';
     else if (h.indexOf('#/classifiers') === 0) { name = 'classifiers'; arg = h.indexOf('?') >= 0 ? h.slice(h.indexOf('?') + 1) : ''; }
     else if (h.indexOf('#/host-photoz') === 0) name = 'host-photoz';
     var prev = S.view;
     S.view = name;
     document.documentElement.setAttribute('data-route', name);
-    ['home', 'explore', 'object', 'about', 'data', 'classifiers', 'host-photoz'].forEach(function (k) { var v = document.getElementById('view-' + k); if (v) v.hidden = k !== name; });
+    ['home', 'tns', 'explore', 'object', 'about', 'data', 'classifiers', 'host-photoz'].forEach(function (k) { var v = document.getElementById('view-' + k); if (v) v.hidden = k !== name; });
     U.$all('.nav a').forEach(function (a) {
       if (a.getAttribute('data-nav') === name) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
     });
     U.$all('a[data-nav="explore"]').forEach(function (a) { a.setAttribute('href', X.exploreHash()); });
-    X.views[name].show(arg, prev);
-    if (prev !== name && name !== 'explore') window.scrollTo(0, 0);
+    var placed = X.views[name].show(arg, prev);                    // true: the view set the scroll position itself
+    // Explore keeps its place only when returning from an object
+    if (prev !== name && placed !== true && !(name === 'explore' && prev === 'object')) window.scrollTo(0, 0);
   }
   X.route = route;
 

@@ -46,13 +46,13 @@
     }
     cur = i; S.lastObj = i; O = null;
     document.title = U.fullName(i) + ' · TNS EDP2 Explorer';
-    root.innerHTML = '<div class="wrap">' + topHtml(i) + heroHtml(i) + fuCardHtml(i) + saltCardHtml(i) +
+    root.innerHTML = '<div class="wrap">' + topHtml(i) + heroHtml(i) +
       '<section class="card lc-card" aria-labelledby="lc-h"><div class="lc-head"><h2 id="lc-h">Lightcurve</h2><div class="lc-ctl" id="lc-ctl"></div></div>' +
       '<div id="lc-legend"></div>' +
       '<div class="lc-plot" id="lc-plot"><div class="lc-msg"><div><span class="sk" style="display:block;width:260px;height:10px;margin:0 auto 10px"></span>Loading lightcurve…</div></div></div>' +
       '<div class="lc-foot" id="lc-foot"></div>' +
       '<details class="pts" id="pts"><summary>' + U.icon('chev', 2) + 'Photometry table <span class="muted">· points shown in the plot</span></summary><div id="pts-table"></div></details></section>' +
-      hostCardHtml(i) +
+      fuCardHtml(i) + saltCardHtml(i) + hostCardHtml(i) +
       imgCardHtml(i) + clfCardHtml(i) + specCardHtml(i) +
       '<p class="sr-only" id="obj-live" aria-live="polite"></p></div>';
     wire(root);
@@ -81,7 +81,7 @@
   function topHtml(i) {
     var res = X.results(), pos = res.indexOf(i), n = res.length;
     var prev = pos > 0 ? res[pos - 1] : null, next = pos >= 0 && pos < n - 1 ? res[pos + 1] : null;
-    return '<div class="obj-top"><nav class="crumbs" aria-label="Breadcrumb"><a href="' + esc(X.exploreHash()) + '">Explore</a>' + U.icon('right', 2) +
+    return '<div class="obj-top"><nav class="crumbs" aria-label="Breadcrumb"><a href="' + esc(S.crumb ? S.crumb.href : X.exploreHash()) + '">' + esc(S.crumb ? S.crumb.label : 'Explore') + '</a>' + U.icon('right', 2) +
       '<span aria-current="page">' + esc(U.fullName(i)) + '</span></nav>' +
       '<nav class="prevnext" aria-label="Previous and next in the current list"><span class="pos">' + (pos >= 0 ? U.fint(pos + 1) + ' of ' + U.fint(n) : 'not in the current list') + '</span>' +
       '<button type="button" class="btn btn-sm" data-rel="-1"' + (prev == null ? ' disabled' : '') + ' title="Previous (← or [)">' + U.icon('left', 2) + (prev != null ? esc(V(prev, 'name')) : 'Previous') + '</button>' +
@@ -264,7 +264,7 @@
     h += fact('Origin', esc(K.FU_ORIGIN[org] || org || '—') + (nid ? ' <span class="mono muted">' + esc(nid) + '</span>' : ''),
       X.saltTier(i) ? 'in the September list' : 'not in the September list');
     var fit = V(i, 'edp2_fu_fit');
-    h += fact('SALT fit shown', fit ? esc(K.FU_FIT[fit] || fit) : 'None', fit ? 'numbers in the SALT3 card below; the model is drawn on the lightcurve' : 'no fit is shown for this candidate');
+    h += fact('SALT fit shown', fit ? esc(K.FU_FIT[fit] || fit) : 'None', fit ? 'numbers in the SALT3 card below; the model is drawn on the lightcurve above' : 'no fit is shown for this candidate');
     if (U.isNum(V(i, 'edp2_fu_snr'))) h += fact('Highest S/N', '<span class="tabular">' + U.fx(V(i, 'edp2_fu_snr'), 0) + '</span>');
     var fl = fuFlags(V(i, 'edp2_fu_flags'));
     if (fl.length) h += fact('Flags', fl.join('; '));

@@ -27,6 +27,9 @@ Placement (one candidate per row, as for the September list):
     unless the row already carries a candidate;
   - every other new event gets a DP2 row of its own (name = diaObjectId, prefix "DP2"), appended after the
     September DP2 rows, so those keep their extra shards.
+Home gallery: gallery_shards() packs a small copy of every list event (stamp, nightly points near the event and the
+model, both with the fit's baseline removed) into extra shards of their own, numbered after the rows' shards, under
+GALLERY_KEY. They hold no catalogue rows; payload["followup"]["gallery"] says which shards each level needs.
 For list rows the SALT columns edp2_salt_{z,...,mwebv} come from the follow-up fit (`fit`), the shards carry its
 nightly input points (edp2_night; points its outlier clip dropped carry NOT_USED in their note) and its model
 (edp2_salt), and the edp2_fu* columns describe the priority. The September tier (edp2_salt) stays. Rows that are
@@ -45,6 +48,7 @@ import pandas as pd
 
 import common as C
 import dp2_salt as D
+import stamps as ST
 
 DIR = Path(os.environ.get("TNSX_FOLLOWUP_DIR", C.PRIVATE / "dp2_followup"))
 FILES = ("list.parquet", "lc.parquet", "model.parquet", "overlap.parquet", "meta.json", "README.md")
@@ -53,6 +57,8 @@ ORIGINS = ["list", "extended", "upgraded", "research", "deep", "photoz", "known_
 FITS = ["v10", "v11", "v11_specz", "v11_photoz"]
 IMG = ["clean", "nuclear", "inconclusive"]
 S_PASS, S_SP_PASS = 2.79, 6.38      # typing-score thresholds: free z (fixed on simulations); at the spectroscopic z
+GALLERY_KEY = "_gallery"            # reserved key of a gallery shard (docs/team.js, docs/samples.js)
+GALLERY_SIZE, GALLERY_DT, GALLERY_PAD = 150, 2, 15      # events per shard; model step and margin around the model [d]
 NOT_USED = "not used by the fit (outlier clip)"      # note of a nightly point the fit clipped (docs/object.js)
 SOURCE_DESC = ("Rubin DP2 ForcedSourceOnDiaObject difference flux, usable points (seven quality flags clear) combined "
                "per band and night by inverse variance: the points the SALT3 fit took as input. For rows of the "
@@ -296,7 +302,7 @@ def load(salt: dict, names) -> dict:
     det = lc[lc["flux"] / lc["flux_err"] >= 5].groupby("diaObjectId")["mjd"].min()
     first = {k: _num(det.get(k, g["mjd"].min()), 4) for k, g in lc.groupby("diaObjectId", sort=False)}
     F = {"L": L, "by_row": {r["row"]: r for r in L.to_dict("records")}, "tns": tns, "lcs": lcs, "models": models,
-         "nights": nights, "first": first, "meta": meta, "ids": have | set(o.index)}
+         "nights": nights, "first": first, "meta": meta, "ids": have | set(o.index), "lc_frame": lc, "model_frame": model}
     check_meta(F)
     return F
 
@@ -393,6 +399,69 @@ def apply_shards(F: dict, tns_sh: dict[int, dict], xsh: dict[int, dict], cat_sha
             del box_of[row]
 
 
+def _sig(x: float, n: int = 3):
+    """x to n significant digits, as an int when it has no decimals left (keeps the gallery small)."""
+    if not np.isfinite(x):
+        return None
+    if x == 0:
+        return 0
+    v = round(float(x), n - 1 - int(np.floor(np.log10(abs(x)))))
+    return int(v) if v == int(v) else v
+
+
+def _gallery_item(lc: pd.DataFrame | None, model: pd.DataFrame | None) -> dict:
+    """One card: {t0, p: {band: [[day, flux, err, used]]}, m: {band: [flux]}, dt}. Days count from t0, the first model
+    night. Fluxes [nJy] have the fit's per-band baseline removed, so zero means "no supernova light"; a band without a
+    model has no fitted baseline and is left out. Only nights within GALLERY_PAD days of the model are kept."""
+    if model is None or lc is None or not len(model):
+        return {}
+    t = np.sort(model["mjd"].unique())
+    t0, t1 = float(t[0]), float(t[-1])
+    step = t[::GALLERY_DT]
+    base = model.groupby("band")["baseline"].first()
+    m = {}
+    for b, g in model.groupby("band"):
+        v = g.set_index("mjd")["flux_sn"].reindex(step).to_numpy(float)
+        m[str(b)] = [_sig(x) for x in v]
+    w = lc[(lc["mjd"] >= t0 - GALLERY_PAD) & (lc["mjd"] <= t1 + GALLERY_PAD) & lc["band"].isin(base.index)]
+    used = w["used"].fillna(True).astype(bool) if "used" in w else pd.Series(True, index=w.index)
+    p: dict = {}
+    for b, x, f, e, u in zip(w["band"], w["mjd"], w["flux"], w["flux_err"], used):
+        if np.isfinite(f) and np.isfinite(e):
+            p.setdefault(str(b), []).append([round(float(x) - t0, 1), _sig(float(f) - float(base[b])), _sig(float(e), 2), int(u)])
+    return {"t0": round(t0, 2), "dt": float(step[1] - step[0]) if len(step) > 1 else GALLERY_DT, "p": p, "m": m}
+
+
+def gallery_shards(F: dict, start: int, stamps: dict) -> tuple[dict[int, dict], dict[str, list[int]]]:
+    """Home gallery: ({extra shard k: {GALLERY_KEY: {row: card}}}, {level: [catalogue shard numbers]}).
+
+    Shards are numbered on from `start` (the number of extra shards that hold rows). Each level has its own, in class
+    order with the highest typing score first. `stamps` is {row: webp bytes} of the DP2 deep-coadd stamps."""
+    L = F["L"]
+    lc = {k: g for k, g in F["lc_frame"].groupby("diaObjectId", sort=False)}
+    model = {k: g for k, g in F["model_frame"].groupby("diaObjectId", sort=False)}
+    out, where, k = {}, {}, start
+    for lv in LEVELS:
+        sub = L[L["cls"].map(level) == lv].copy()
+        if not len(sub):
+            continue
+        sub["_k"] = [class_key(c) for c in sub["cls"]]
+        sub["_s"] = -pd.to_numeric(sub["S"], errors="coerce")
+        recs = sub.sort_values(["_k", "_s", "diaObjectId"], na_position="last").to_dict("records")
+        for a in range(0, len(recs), GALLERY_SIZE):
+            box = {}
+            for r in recs[a:a + GALLERY_SIZE]:
+                i = r["diaObjectId"]
+                o = _gallery_item(lc.get(i), model.get(i) if r["fit"] else None)
+                if r["row"] in stamps:
+                    o["im"] = ST.data_uri(stamps[r["row"]])
+                box[r["row"]] = o
+            out[k] = {GALLERY_KEY: box}
+            where.setdefault(lv, []).append(D.XSHARD_BASE + k)
+            k += 1
+    return out, where
+
+
 # ------------------------------------------------------------------ meta
 def _counts(s: pd.Series, order=None) -> dict:
     v = s.fillna("none").astype(str).value_counts()
@@ -432,5 +501,6 @@ def meta(F: dict) -> dict:
             "n_fixed_private": int(((pub == False) & (L["fit"] == "v11_specz")).sum()),               # noqa: E712
             "n_sptype": int(L["spec_type"].notna().sum()), "sptype_src": m["sptype_src"],
             "n_on_tns": int(L["on_tns"].sum()), "n_new_tns": int((L["on_tns"] & ~L["in_sept"]).sum()),
+            "gallery": F.get("gallery") or {},
             "n_new_rows": int(L["new_row"].sum()), "n_with_fit": int(L["fit"].notna().sum()),
             "s_pass": S_PASS, "s_sp_pass": S_SP_PASS}

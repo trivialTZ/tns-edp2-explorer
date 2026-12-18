@@ -6,7 +6,7 @@
   var E = { page: 0, pageSize: 100, built: false, ptsTab: null, open: {}, facetMore: {}, find: {} };
   var PAGE_SIZES = [50, 100, 250, 500];
   var HW = 280, HH = 44;   // facet histogram viewBox
-  var COLS_KEY = 'tnsx-cols-v6';   // v6: follow-up class and typing score next to the SALT tier; older saved choices would hide them
+  var COLS_KEY = 'tnsx-cols-v7';   // v7: the DP2 sample columns come first; older saved choices would hide some of them
 
   // ------------------------------------------------------------------ columns
   function columnDefs() {
@@ -26,6 +26,15 @@
     if (S.isPrivate && U.has('edp2_fu')) c.splice(c.findIndex(function (x) { return x.id === 'type'; }), 0,
       { id: 'edp2_fu', label: 'Follow-up', sub: 'class', on: true, priv: true, title: 'Priority for spectroscopic follow-up (P1a first); not a classification' },
       { id: 'edp2_fu_s', label: 'Typing S', num: true, on: true, priv: true, title: 'Ia versus core-collapse typing score, free redshift (passes above ' + ((S.meta.followup || {}).s_pass || 2.79) + ')' });
+    // With the samples on hand their columns lead: class, typing score, redshifts and fit right after the name, IDs after the rest
+    if (S.isPrivate && U.has('edp2_fu')) {
+      c.push({ id: 'edp2_fu_specz', label: 'Spec z', sub: 'follow-up', num: true, on: true, priv: true, title: 'Spectroscopic redshift used by the follow-up list' },
+        { id: 'edp2_salt_x1', label: 'SALT x1', num: true, on: true, priv: true }, { id: 'edp2_salt_c', label: 'SALT c', num: true, on: true, priv: true },
+        { id: 'edp2_fu_img', label: 'Image check', sub: 'follow-up', on: true, priv: true });
+      var lead = ['name', '_sep', 'edp2_fu', 'edp2_fu_s', 'edp2_salt_z', 'edp2_fu_specz', 'edp2_salt_x1', 'edp2_salt_c', 'edp2_fu_img', 'type', 'edp2_salt', 'z', 'disc_mjd'];
+      var last = ['alert_ids', 'edp2_id'], rank = function (id) { var k = lead.indexOf(id); return k >= 0 ? k : last.indexOf(id) >= 0 ? 200 : 100; };
+      c = c.map(function (x, k) { return [rank(x.id), k, x]; }).sort(function (a, b) { return a[0] - b[0] || a[1] - b[1]; }).map(function (a) { return a[2]; });
+    }
     if (U.has('region')) c.push({ id: 'region', label: 'Region', sub: 'WFD / DDF', on: true, title: 'DDF: covered by visits aimed at an LSST Deep Drilling Field; WFD: everything else' });
     if (U.has('debass')) c.push({ id: 'debass', label: 'DEBASS', on: true, title: 'DEBASS follow-up status (sheet “Following?” = FINISHED or YES)' });
     if (U.has('n_spec')) c.push({ id: 'n_spec', label: 'Spectra', num: true, on: true });
@@ -49,9 +58,7 @@
       if (U.has('edp2_lead')) c.push({ id: 'edp2_lead', label: 'EDP2 lead', sub: 'days', num: true, on: true, priv: true });
       if (U.has('edp2_tc')) c.push({ id: 'edp2_tc', label: 'EDP2 time-consistent', on: false, priv: true });
       if (U.has('edp2_coadd_bands')) c.push({ id: 'edp2_coadd_bands', label: 'EDP2 coadd', sub: 'bands', on: true, priv: true, title: 'Bands with a DP2 deep coadd at this position' });
-      if (U.has('edp2_salt')) c.push({ id: 'edp2_salt_x1', label: 'SALT x1', num: true, on: false, priv: true }, { id: 'edp2_salt_c', label: 'SALT c', num: true, on: false, priv: true });
-      if (U.has('edp2_fu_specz')) c.push({ id: 'edp2_fu_specz', label: 'Spec z', sub: 'follow-up', num: true, on: false, priv: true, title: 'Spectroscopic redshift used by the follow-up list' },
-        { id: 'edp2_fu_img', label: 'Image check', sub: 'follow-up', on: false, priv: true });
+      if (U.has('edp2_salt') && !U.has('edp2_fu')) c.push({ id: 'edp2_salt_x1', label: 'SALT x1', num: true, on: false, priv: true }, { id: 'edp2_salt_c', label: 'SALT c', num: true, on: false, priv: true });
     }
     c.push({ id: 'ra', label: 'RA', sub: 'deg', num: true, on: false, mono: true }, { id: 'dec', label: 'Dec', sub: 'deg', num: true, on: false, mono: true },
       { id: 'internal', label: 'Internal names', on: false });
@@ -111,17 +118,17 @@
   function buildRail() {
     var h = '<div class="rail-search">' + U.icon('search', 2) + '<input type="search" class="input" id="f-q" placeholder="Name, internal name or Rubin ID" aria-label="Filter by TNS name, internal name or Rubin diaObjectId (6+ digits)" autocomplete="off" spellcheck="false"></div>';
     var cat = F.byId, num = F.byId;
-    h += facetShell('type', cat.type.label, catBody(cat.type), true);
+    // DP2 samples (team access) lead: class grouped by level, core, origin and typing score
+    if (cat.fu) h += facetShell('fu', cat.fu.label, catBody(cat.fu), true, 'private');
+    if (cat.fucore) h += facetShell('fucore', cat.fucore.label, catBody(cat.fucore), false, 'private');
+    if (cat.fuorig) h += facetShell('fuorig', cat.fuorig.label, catBody(cat.fuorig), false, 'private');
+    if (num.fus) h += facetShell('fus', num.fus.label, numWidget(num.fus), false, 'private');
+    h += facetShell('type', cat.type.label, catBody(cat.type), !cat.fu);
     h += facetShell('cg', cat.cg.label, catBody(cat.cg), false);
     h += facetShell('pre', cat.pre.label, catBody(cat.pre), true);
     // DP2 SALT candidates (team access): tier and TNS / not-TNS sit right under the name prefix
     if (cat.salt) h += facetShell('salt', cat.salt.label, catBody(cat.salt), true, 'private');
     if (cat.smp) h += facetShell('smp', cat.smp.label, catBody(cat.smp), true, 'private');
-    // December follow-up (team access): class grouped by level, core, origin and typing score
-    if (cat.fu) h += facetShell('fu', cat.fu.label, catBody(cat.fu), true, 'private');
-    if (cat.fucore) h += facetShell('fucore', cat.fucore.label, catBody(cat.fucore), false, 'private');
-    if (cat.fuorig) h += facetShell('fuorig', cat.fuorig.label, catBody(cat.fuorig), false, 'private');
-    if (num.fus) h += facetShell('fus', num.fus.label, numWidget(num.fus), false, 'private');
     h += facetShell('src', cat.src.label, catBody(cat.src), true);
     ['reg', 'debass', 'rid'].forEach(function (id) { if (cat[id]) h += facetShell(id, cat[id].label, catBody(cat[id]), cat[id].open); });
     if (cat.clf) h += facetShell('clf', cat.clf.label, catBody(cat.clf) + (num.mpsn ? '<div style="height:14px"></div>' + numWidget(num.mpsn, true) + '<div style="height:14px"></div>' + numWidget(num.mpia, true) : ''), false);
@@ -176,7 +183,7 @@
     if (U.has('host_z')) o.push(['host_z', 'Host redshift']);
     if (U.has('host_logm_p50')) o.push(['host_logm_p50', 'Host log M*']);
     if (S.isPrivate) {
-      if (U.has('edp2_fu')) o.push(['edp2_fu', 'Follow-up class'], ['edp2_fu_s', 'Typing score S']);
+      if (U.has('edp2_fu')) o.push(['edp2_fu', 'Follow-up class'], ['edp2_fu_s', 'Typing score S'], ['edp2_fu_snr', 'Highest S/N']);
       if (U.has('edp2_salt_z')) o.push(['edp2_salt_z', 'SALT redshift']);
       if (U.has('edp2_salt_x1')) o.push(['edp2_salt_x1', 'SALT stretch x1']);
       if (U.has('edp2_salt_c')) o.push(['edp2_salt_c', 'SALT colour c']);
@@ -698,6 +705,19 @@
 
   // ------------------------------------------------------------------ view API
   X.results = function () { return F && F.last ? F.last.result : []; };
+  // Make `query` the current list without opening Explore, so previous / next on an object page follow it (docs/samples.js).
+  // `crumb` {href, label} is where the object page's breadcrumb leads until Explore is opened.
+  X.setList = function (query, crumb) {
+    S.crumb = crumb || null;
+    if (query === S.listQuery) return;
+    F.state = F.fromParams(new URLSearchParams(query));
+    S.listQuery = query;
+    U.ssSet('tnsx-list', query);
+    E.page = 0;
+    F.evaluate();
+    render();
+    U.$all('a[data-nav="explore"]').forEach(function (a) { a.setAttribute('href', X.exploreHash()); });
+  };
   // Links that use Rubin DP2 filters (SALT tier, DP2 rows, EDP2 sources) mean nothing to a visitor without team access
   var TEAM_FILTERS = { salt: 'DP2 SALT tier', smp: 'Catalogue', sz: 'SALT redshift', sx1: 'SALT x1', sc: 'SALT colour', em: 'DP2 diaObjectId match',
     fu: 'Follow-up class', fucore: 'Follow-up core', fuorig: 'Follow-up origin', fus: 'Typing score',
@@ -730,6 +750,7 @@
     },
     show: function (arg, prev) {
       document.title = 'Explore · TNS EDP2 Explorer';
+      S.crumb = null;
       teamNotice(arg);
       if (arg !== S.listQuery) {
         F.state = F.fromParams(new URLSearchParams(arg));

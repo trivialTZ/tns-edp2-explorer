@@ -13,6 +13,12 @@ FASTDB's processing version.
 
 ## What each page has
 
+- **Samples** (Home once team access is unlocked, and in the private build; `docs/samples.js`): the December 2026
+  DP2 follow-up list by level (P1, P2, P3, P4, hold), class or core set (`#/samples/P1`, `#/samples/P1a`,
+  `#/samples/core`), with its redshift and x1-c distributions, a gallery of DP2 stamps, nightly light curves and
+  SALT3 models, and the sky. Locked visitors see a note on what the samples are, then the public TNS catalogue.
+- **TNS catalogue** (`#/tns`; on Home while the samples are locked; `docs/home.js`): totals, sky map, discoveries
+  over time, "Did Rubin see it first?", sources and well-sampled transients.
 - **Explore**: faceted filters (type, region, DEBASS, sources, Rubin first?, metaDEBASS confidence and more), a table or sky view, all in the URL.
 - **Object pages**: TNS record, lightcurve, sky images (Legacy Surveys / Pan-STARRS1 / DSS2) and Rubin
   alert cutouts, broker classifications per detection with metaDEBASS confidences (P(supernova), P(SN Ia)
@@ -22,7 +28,7 @@ FASTDB's processing version.
 - **Team only (encrypted layer)**: the DP2 SALT candidates (`build/dp2_salt.py`) and their December 2026
   follow-up (`build/dp2_followup.py`): priority classes P1a to Nhold for spectroscopic follow-up (not
   classifications), with a Follow-up card on object pages, class / core / origin / typing-score facets and
-  columns in Explore (`#/explore?fu=P1a`), level counts on Home and a plain-English section in About.
+  columns in Explore (`#/explore?fu=P1a`; its default order lists the samples first) and a plain-English section in About.
   Non-public spectroscopic redshifts appear on object pages; `K.FU_PRIVATE_Z_IN_TABLES` in `docs/app.js`
   decides whether tables show them too (on since 2026-12-18; SCHEMA.md section 3). Types read from spectra of
   the supernova that are not public are shown as "type from a spectrum" and do not change the class.
@@ -213,7 +219,7 @@ updates the existing AES-GCM layer without changing its lightcurve shards or
 old public catalogue. The private publication receipt records the selected
 release for future full rebuilds. It contains local paths and is never committed.
 
-Search (top bar, home page, Explore name box) takes TNS names, internal names,
+Search (top bar, TNS page, Explore name box) takes TNS names, internal names,
 "RA Dec", and Rubin diaObjectIds, either whole or as a prefix of at least 6
 digits; `#/object/<diaObjectId>` opens the matching transient. Alert-stream IDs
 are public. DP2 catalogue IDs are searchable only when unlocked or in the
