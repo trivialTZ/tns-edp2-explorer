@@ -2,7 +2,7 @@
  "title": "TNS x EDP2 Explorer: bulk download",
  "site": "https://trivialtz.github.io/tns-edp2-explorer/",
  "version": "2026-12-18",
- "built": "2026-12-18T15:54:26+00:00",
+ "built": "2026-12-18T16:35:55+00:00",
  "mode": "public",
  "sources": {
   "lsst_alert": "LSST alerts (Fink)",
@@ -15,8 +15,8 @@
  "files": {
   "catalog.csv": {
    "rows": 9330,
-   "bytes": 1281814,
-   "sha256": "895f6233bbe6a87e917e61a1660c8e29de0927e7083d5b181cfc68fabe8ad71b",
+   "bytes": 1281790,
+   "sha256": "c148f2a7c2fec9755c048aea32a0a6a6caa6a8d57005232529862a1b17ccd5b7",
    "columns": {
     "tns_name": "TNS name with prefix (SN/AT)",
     "name": "TNS name without prefix; the join key for photometry.csv.gz",

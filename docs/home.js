@@ -151,6 +151,7 @@
       var lcs = sh[U.V(i, 'name')] || {}, byFam = {};
       Object.keys(lcs).forEach(function (s) {
         var lc = lcs[s];
+        if (!lc || !lc.t || !lc.k) return;                                     // edp2_salt is a model, not a lightcurve
         for (var k = 0; k < lc.t.length; k++) {
           if (lc.k[k] === 2 || !U.isNum(lc.f[k])) continue;
           var f = U.bandFamily(lc.b[k]);
