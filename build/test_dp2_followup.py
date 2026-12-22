@@ -24,8 +24,11 @@ import dp2_salt as D  # noqa: E402
 ID = {k: f"77100000000000{n:04d}" for n, k in enumerate(["sept_tns", "sept_dp2", "new_free", "new_taken", "new_none", "nofit"])}
 
 
-def list_row(key, cls, in_sept, fit="v11", **over):
-    r = {"diaObjectId": ID[key], "ra": 10.0, "dec": -40.0, "ebv": 0.01, "in_sept": in_sept, "cls": cls, "core": cls == "P1a",
+def list_row(key, cls, in_sept, fit="free", **over):
+    lv, _, st = cls.partition("-")
+    r = {"diaObjectId": ID[key], "ra": 10.0, "dec": -40.0, "ebv": 0.01, "in_sept": in_sept, "cls": cls, "level": lv, "status": st or None, "hubble": False,
+         "old_cls": "P1a" if in_sept else None, "z_free": 0.3, "photoz": None, "photoz_lo": None, "photoz_hi": None, "photoz_src": None, "pre": "2+", "fail": None,
+         "why": "two fits disagree" if st == "look" else None, "unchecked": None,
          "origin": "list" if in_sept else "research", "nid": None if in_sept else "N001", "fit": fit,
          "z": 0.3, "z_err": 0.02, "t0": 60800.0, "t0_err": 0.5, "x1": 0.1, "x1_err": 0.3, "c": -0.02, "c_err": 0.03,
          "x0": 1.2e-5, "mB": 21.0, "mB_err": 0.05, "rchi2": 1.1, "dof": 40, "n_nights": 20, "n_sig5": 8,
@@ -76,14 +79,14 @@ class FollowupBase(unittest.TestCase):
         self.old = FU.DIR
         FU.DIR = self.d
         self.rows = [
-            list_row("sept_tns", "P1a", True, fit="v10"),
-            list_row("sept_dp2", "P3", True, fit="v11_specz", specz=0.31, specz_public=False, specz_src="SURVEY X (not public)",
+            list_row("sept_tns", "gold-ok", True, hubble=True, specz=0.3, specz_public=True, specz_src="TNS", specz_tier="S1", fit="specz"),
+            list_row("sept_dp2", "wide-look", True, fit="specz", specz=0.31, specz_public=False, specz_src="SURVEY X (not public)",
                      specz_tier="S1", S_sp=9.0, flags="peak_fit_only;large_offset"),
-            list_row("new_free", "NP1b", False),
-            list_row("new_taken", "NP2", False, specz=0.2, specz_public=True, specz_src="OzDES", specz_tier="S2",
+            list_row("new_free", "gold-look", False),
+            list_row("new_taken", "gold_R-ok", False, specz=0.2, specz_public=True, specz_src="OzDES", specz_tier="S2",
                      spec_type="Ia (probable)", recheck="host z disagrees with the light curve (SURVEY X spectrum, not public)"),
-            list_row("new_none", "Nhold", False, origin="private_z", nid="D001"),
-            list_row("nofit", "NP4", False, fit=None, origin="deep", nid="F001"),
+            list_row("new_none", "unselected", False, origin="private_z", nid="D001"),
+            list_row("nofit", "supplement", False, fit=None, origin="deep", nid="F001"),
         ]
 
     def tearDown(self):
@@ -110,9 +113,12 @@ class Status(FollowupBase):
         self.assertFalse(FU.available())
 
     def test_classes_and_levels(self):
-        self.assertEqual([FU.level(c) for c in ["P1a", "NP1b", "P2", "NP3", "P4", "hold", "Nhold"]], ["P1", "P1", "P2", "P3", "P4", "hold", "hold"])
-        self.assertIsNone(FU.level("P5"))
-        self.assertEqual(sorted(["Nhold", "P2", "NP1b", "P1u", "P1a", "hold"], key=FU.class_key), ["P1a", "P1u", "NP1b", "P2", "hold", "Nhold"])
+        self.assertEqual([FU.split(c) for c in ["gold-ok", "gold_R-look", "wide-hold", "supplement", "unselected"]],
+                         [("gold", "ok"), ("gold_R", "look"), ("wide", "hold"), ("supplement", None), ("unselected", None)])
+        for c in ["P1a", "gold", "gold-", "gold-maybe", "supplement-ok", "hold", None, 3]:
+            self.assertEqual(FU.split(c), (None, None), c)
+        self.assertEqual(sorted(["unselected", "wide-ok", "gold-hold", "gold_R-ok", "gold-ok", "supplement", "gold-look"], key=FU.class_key),
+                         ["gold-ok", "gold-look", "gold-hold", "gold_R-ok", "wide-ok", "supplement", "unselected"])
 
 
 class Placement(FollowupBase):
@@ -130,9 +136,10 @@ class Placement(FollowupBase):
         self.assertTrue(L.at[ID["new_none"], "new_row"])
         m = FU.meta(F)
         self.assertEqual((m["n"], m["n_new"], m["n_on_tns"], m["n_new_tns"], m["n_new_rows"], m["n_with_fit"]), (6, 4, 2, 1, 3, 5))
-        self.assertEqual((m["n_specz"], m["n_specz_public"], m["n_specz_private"], m["n_fixed_private"]), (2, 1, 1, 1))
-        self.assertEqual(m["by_level"], {"P1": 2, "P2": 1, "P3": 1, "P4": 1, "hold": 1})
-        self.assertEqual(m["classes"][:2], ["P1a", "NP1b"])
+        self.assertEqual((m["n_specz"], m["n_specz_public"], m["n_specz_private"], m["n_fixed_private"]), (3, 2, 1, 1))
+        self.assertEqual(m["by_level"], {"gold": 2, "gold_R": 1, "wide": 1, "supplement": 1, "unselected": 1})
+        self.assertEqual(m["classes"][:2], ["gold-ok", "gold-look"])
+        self.assertEqual((m["n_samples"], m["by_status"], m["n_hubble"], m["n_hubble_public"], m["n_zalt"]), (4, {"ok": 2, "look": 2}, 1, 1, 0))
         self.assertNotIn("n_left_out", m)
         self.assertEqual((m["n_sptype"], m["sptype_src"]), (1, FU.DEFAULT_SPTYPE_SRC))        # meta.json has no label
         F = self.load(meta={"n": 6, "sptype_src": "SURVEY X spectrum (not public)"})
@@ -159,16 +166,19 @@ class Columns(FollowupBase):
         f = self.frame(F, ["2025took", "2025other", ID["nofit"], ID["sept_dp2"]])
         self.assertEqual(FU.apply_rows(F, f), 3)
         f = f.set_index("name")
-        self.assertEqual(f.at["2025took", "edp2_fu"], "P1a")
+        self.assertEqual(f.at["2025took", "edp2_fu"], "gold-ok")
+        self.assertEqual((f.at["2025took", "edp2_fu_lvl"], f.at["2025took", "edp2_fu_st"], f.at["2025took", "edp2_fu_old"]), ("gold", "ok", "P1a"))
+        self.assertIs(f.at["2025took", "edp2_fu_hub"], True)
         self.assertEqual(f.at["2025took", "edp2_salt_z"], 0.3)
         self.assertEqual(f.at["2025took", "n_edp2_night"], 6)
         self.assertEqual(f.at["2025other", "edp2_salt_z"], 99.0)            # off the list: unchanged
         self.assertIsNone(f.at["2025other", "edp2_fu"])
         self.assertIsNone(f.at[ID["nofit"], "edp2_salt_z"])                 # no fit, no SALT numbers
         self.assertIsNone(f.at[ID["nofit"], "edp2_salt_x0"])
-        self.assertEqual(f.at[ID["nofit"], "edp2_fu_lvl"], "P4")
+        self.assertEqual(f.at[ID["nofit"], "edp2_fu_lvl"], "supplement")
+        self.assertIsNone(f.at[ID["nofit"], "edp2_fu_st"])
         self.assertIs(f.at[ID["sept_dp2"], "edp2_fu_szpub"], False)
-        self.assertEqual(f.at[ID["sept_dp2"], "edp2_fu_fit"], "v11_specz")
+        self.assertEqual(f.at[ID["sept_dp2"], "edp2_fu_fit"], "specz")
         self.assertEqual(f.at[ID["sept_dp2"], "edp2_salt_id"], ID["sept_dp2"])
         self.assertIsNone(f.at["2025took", "edp2_fu_sptype"])
 
@@ -281,6 +291,10 @@ class Refusals(FollowupBase):
         with self.assertRaises(SystemExit):
             self.load(rows)
         rows = [dict(r) for r in self.rows]
+        rows[2]["status"] = "ok"                                            # the class says look
+        with self.assertRaises(SystemExit):
+            self.load(rows)
+        rows = [dict(r) for r in self.rows]
         rows[2]["origin"] = "elsewhere"
         with self.assertRaises(SystemExit):
             self.load(rows)
@@ -295,7 +309,7 @@ class Refusals(FollowupBase):
         with self.assertRaises(SystemExit):
             self.load(meta={"n": 7})
         with self.assertRaises(SystemExit):
-            self.load(meta={"n": 6, "by_cls": {"P1a": 6}})
+            self.load(meta={"n": 6, "by_cls": {"gold-ok": 6}})
 
 
 if __name__ == "__main__":

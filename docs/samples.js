@@ -1,10 +1,9 @@
 /* TNS x EDP2 Explorer — Home with the DP2 samples on hand (team access or the private build).
  *
- * The December follow-up list (build/dp2_followup.py) as samples: one card per level, then for the chosen level,
- * class or the core set its numbers, redshift and x1-c distributions, a gallery of light curves and the sky.
- * Route: #/samples/<level | class | core>; a class named like its level (P2, P3, P4, hold: the September part) is
- * <level>-sept. #/ is the first level. Gallery cards come from the extra shards that
- * meta.followup.gallery lists (key "_gallery"), so a page of cards needs no object shard.
+ * The DP2 supernova sample list (build/dp2_followup.py): one card per level, then for the chosen level, class
+ * (level and status) or the Hubble set its numbers, redshift and x1-c distributions, a gallery of light curves and
+ * the sky. Route: #/samples/<level | class | hubble>. #/ is the first level. Gallery cards come from the extra shards
+ * that meta.followup.gallery lists (key "_gallery"), so a page of cards needs no object shard.
  * Without the samples Home is the TNS catalogue page (docs/home.js). Nothing here is a classification. */
 (function () {
   'use strict';
@@ -13,21 +12,21 @@
   var PAGE = 24, BANDS = ['u', 'g', 'r', 'i', 'z', 'y'];
   var G = { key: null, sort: 'edp2_fu', page: 0, rows: [], cards: {}, loads: {}, built: false, y: null, mounted: false };
   var sky = X.skyPanel({ id: 'smp-sky', extra: skyChips, onOpen: function () { G.y = window.scrollY; } });
-  var SORTS = [['edp2_fu', 'class, then typing score'], ['edp2_fu_s', 'typing score, high first'], ['edp2_salt_z', 'redshift, low first'],
+  var SORTS = [['edp2_fu', 'status, then typing score'], ['edp2_fu_s', 'typing score, high first'], ['edp2_salt_z', 'redshift, low first'],
     ['edp2_fu_snr', 'peak S/N, high first']];
 
   X.hasSamples = function () { return !!(S.meta.followup && U.has('edp2_fu')); };
 
   // ------------------------------------------------------------------ the samples
-  // all: every list row. A sample is a level (P1 ... hold), one class (P1a ...) or "core" (P1 and gold in the v11 refit).
+  // all: every list row. A sample is a level (gold ... unselected), one class (gold-ok ...) or "hubble" (gold, not on hold, spectroscopic host z).
   function build() {
-    G.all = []; G.byLevel = {}; G.byClass = {}; G.core = [];
+    G.all = []; G.byLevel = {}; G.byClass = {}; G.hub = [];
     K.FU_LEVELS.forEach(function (l) { G.byLevel[l] = []; });
     for (var i = 0; i < S.N; i++) {
       var c = X.fuClass(i), l = X.fuLevel(c);
       if (!l) continue;
       G.all.push(i); G.byLevel[l].push(i); (G.byClass[c] = G.byClass[c] || []).push(i);
-      if (l === 'P1' && V(i, 'edp2_fu_core') === true) G.core.push(i);
+      if (V(i, 'edp2_fu_hub') === true) G.hub.push(i);
     }
     G.levels = K.FU_LEVELS.filter(function (l) { return G.byLevel[l].length; });
     G.classes = {};
@@ -36,21 +35,20 @@
     });
     G.built = true;
   }
-  function classKey(c) { return G.byLevel[c] ? c + '-sept' : c; }
   function resolve(arg) {
     var a = String(arg || '');
     if (G.byLevel[a] && G.byLevel[a].length) return { key: a, level: a, rows: G.byLevel[a], cls: null };
-    var c = a.replace(/-sept$/, '');
-    if (G.byClass[c]) return { key: classKey(c), level: X.fuLevel(c), rows: G.byClass[c], cls: c };
-    if (a === 'core' && G.core.length) return { key: 'core', level: 'P1', rows: G.core, cls: 'core' };
+    if (G.byClass[a]) return { key: a, level: X.fuLevel(a), rows: G.byClass[a], cls: a };
+    if (a === 'hubble' && G.hub.length) return { key: a, level: 'gold', rows: G.hub, cls: a };
     var l = G.levels[0];
     return { key: l, level: l, rows: G.byLevel[l], cls: null };
   }
+  function nameOf(s) { return s.cls === 'hubble' ? 'Gold · Hubble set' : s.cls ? X.fuName(s.cls) : K.FU_LEVEL_LABEL[s.level]; }
   // the same rows as an Explore filter; `sort` keeps the gallery's order, so previous / next on the object page follow it
   function query(s, sort) {
     var p = new URLSearchParams();
-    if (s.cls === 'core') p.append('fucore', '1');
-    (s.cls && s.cls !== 'core' ? [s.cls] : G.classes[s.level]).forEach(function (c) { p.append('fu', c); });
+    if (s.cls === 'hubble') p.append('fuhub', '1');
+    (s.cls && s.cls !== 'hubble' ? [s.cls] : G.classes[s.level]).forEach(function (c) { p.append('fu', c); });
     if (sort) { p.append('sort', sort); p.append('dir', dirOf(sort) > 0 ? 'asc' : 'desc'); }
     return p.toString();
   }
@@ -63,9 +61,9 @@
   function render() {
     var root = document.getElementById('view-home'), m = S.meta.followup;
     root.innerHTML = '<div class="wrap smp">' +
-      '<header class="smp-hero"><p class="eyebrow">Rubin DP2 · team only</p><h1>Type Ia supernova candidates from Rubin DP2</h1>' +
-      '<p class="lede">' + U.fint(m.n) + ' candidates from the December 2026 follow-up with the full DP2 release, sorted into samples for spectroscopic follow-up. ' +
-      'The samples rest on light curves, an image check and host redshifts. They are priorities, not classifications. <a href="#/about">How the samples are set</a>.</p></header>' +
+      '<header class="smp-hero"><p class="eyebrow">Rubin DP2 · team only</p><h1>Type Ia supernova samples from Rubin DP2</h1>' +
+      '<p class="lede">' + U.fint(m.n_samples) + ' events in three samples from the whole DP2 release, all refitted the same way. ' +
+      'The samples rest on light curves, a typing score, an image check and catalogue checks. They are not classifications. <a href="#/about">How the samples are set</a>.</p></header>' +
       '<nav class="smp-tabs" id="smp-tabs" aria-label="Samples">' + G.levels.map(tabHtml).join('') + '</nav>' +
       '<section id="smp-panel" aria-live="off"></section>' + sky.html() + moreHtml() + '</div>';
     root.addEventListener('click', onClick);
@@ -77,13 +75,13 @@
   function tabHtml(l) {
     var rows = G.byLevel[l];
     return '<a class="card smp-tab" href="#/samples/' + l + '" data-level="' + l + '"><span class="v">' + U.fint(rows.length) + '</span>' +
-      '<span class="t">' + esc(l) + ' · ' + esc(K.FU_LEVEL_LABEL[l]) + '</span><span class="d">' + esc(K.FU_LEVEL_SUB[l]) + '</span></a>';
+      '<span class="t">' + esc(K.FU_LEVEL_LABEL[l]) + '</span><span class="d">' + esc(K.FU_LEVEL_SUB[l]) + '</span></a>';
   }
   function moreHtml() {
     var sa = S.meta.salt, h = '<section class="section" aria-labelledby="smp-more"><div class="section-head"><h2 id="smp-more">Where they come from</h2></div><div class="src-grid smp-more">';
     if (sa && sa.nested) {
-      h += '<a class="card src-card" href="#/explore?salt=broad"><div class="top"><h3>September SALT candidates</h3></div><p>The whole-DP2 search the follow-up started from: every object with a good SALT3 fit, in nested fit-quality tiers. ' +
-        'Most are not on the December list.</p><div class="nums"><div><b>' + U.fint(sa.nested.broad) + '</b><span>broad</span></div><div><b>' + U.fint(sa.nested.good) + '</b><span>good</span></div><div><b>' +
+      h += '<a class="card src-card" href="#/explore?salt=broad"><div class="top"><h3>September SALT candidates</h3></div><p>The first whole-DP2 search: every object with a good SALT3 fit, in nested fit-quality tiers. ' +
+        'Most are in none of the samples.</p><div class="nums"><div><b>' + U.fint(sa.nested.broad) + '</b><span>broad</span></div><div><b>' + U.fint(sa.nested.good) + '</b><span>good</span></div><div><b>' +
         U.fint(sa.nested.strict) + '</b><span>strict</span></div></div><span class="go">Explore them' + U.icon('arrow', 2) + '</span></a>';
     }
     h += '<a class="card src-card" href="#/tns"><div class="top"><h3>TNS catalogue</h3></div><p>Transients reported to TNS inside the Rubin footprint, with ZTF, Rubin alert, TNS and DP2 light curves, brokers’ classifications and spectra.</p>' +
@@ -91,17 +89,16 @@
     return h + '</div></section>';
   }
   function panel() {
-    var s = G.cur, l = s.level, all = G.byLevel[l], title = l + ' · ' + K.FU_LEVEL_LABEL[l];
+    var s = G.cur, l = s.level, all = G.byLevel[l], lname = K.FU_LEVEL_LABEL[l];
     U.$all('#smp-tabs .smp-tab').forEach(function (a) { if (a.getAttribute('data-level') === l) a.setAttribute('aria-current', 'true'); else a.removeAttribute('aria-current'); });
     var chip = function (key, label, n, tip) {
       return '<a class="tchip" href="#/samples/' + encodeURIComponent(key) + '"' + (key === s.key ? ' aria-current="true"' : '') + (tip ? ' title="' + esc(tip) + '"' : '') + '>' + esc(label) + '<span class="n">' + U.fint(n) + '</span></a>';
     };
-    var chips = G.classes[l].length > 1 || (l === 'P1' && G.core.length) ? '<div class="tchips" role="group" aria-label="Part of ' + esc(l) + '">' + chip(l, 'All ' + l, all.length) +
-      G.classes[l].map(function (c) { return chip(classKey(c), G.byLevel[c] ? c + ' · September' : /^N/.test(c) && G.byLevel[c.slice(1)] ? c + ' · new' : c, G.byClass[c].length, K.FU_CLASS[c]); }).join('') +
-      (l === 'P1' && G.core.length ? chip('core', 'Core', G.core.length, 'P1 and gold in the independent v11 refit too: the cleanest set') : '') + '</div>' : '';
-    var desc = s.cls === 'core' ? 'The cleanest set: P1 events that also reach the gold level in the independent v11 refit.' :
-      s.cls ? K.FU_CLASS[s.cls] : K.FU_LEVEL_SUB[l].replace(/^./, function (c) { return c.toUpperCase(); }) + '.';
-    $('#smp-panel').innerHTML = '<div class="section-head smp-head"><div><h2>' + esc(s.cls === 'core' ? 'P1 · Core' : s.cls ? s.cls + ' · ' + K.FU_LEVEL_LABEL[l] : title) + '</h2><p>' + esc(desc || '') + '</p></div>' + chips + '</div>' +
+    var chips = G.classes[l].length > 1 ? '<div class="tchips" role="group" aria-label="Part of ' + esc(lname) + '">' + chip(l, 'All ' + lname, all.length) +
+      G.classes[l].map(function (c) { return chip(c, X.fuStatus(c), G.byClass[c].length, K.FU_STATUS[X.fuStatus(c)]); }).join('') +
+      (l === 'gold' && G.hub.length ? chip('hubble', 'Hubble set', G.hub.length, 'Gold, not on hold, with a spectroscopic redshift of the host') : '') + '</div>' : '';
+    var desc = s.cls === 'hubble' ? 'Gold events that are not on hold and have a spectroscopic redshift of the host; the SALT3 fit is made at that redshift. Some of these redshifts are not public.' : s.cls ? X.fuTip(s.cls) : K.FU_LEVEL_DESC[l];
+    $('#smp-panel').innerHTML = '<div class="section-head smp-head"><div><h2>' + esc(nameOf(s)) + '</h2><p>' + esc(desc || '') + '</p></div>' + chips + '</div>' +
       '<div class="smp-glance">' + factsHtml(s.rows) +
       '<figure class="card smp-fig"><figcaption>Redshift <span class="muted">of the SALT3 fit</span></figcaption><svg id="smp-z" role="img" aria-label="Histogram of SALT redshifts"></svg></figure>' +
       '<figure class="card smp-fig"><figcaption>Stretch x1 and colour c <span class="legend"><span class="li"><span class="dot" style="background:var(--dot-data)"></span>this sample</span>' +
@@ -182,22 +179,21 @@
       var p = near(e);
       svg.style.cursor = p ? 'pointer' : '';
       if (!p) { U.hover.hide(); return; }
-      U.hover.show('<div class="hc-t">' + esc(U.fullName(p[2])) + '</div><div class="hc-m">' + esc(X.fuClass(p[2])) + ' · x1 ' + U.signed(V(p[2], 'edp2_salt_x1'), 2) + ' · c ' + U.signed(V(p[2], 'edp2_salt_c'), 2) + '</div>', e.clientX, e.clientY);
+      U.hover.show('<div class="hc-t">' + esc(U.fullName(p[2])) + '</div><div class="hc-m">' + esc(X.fuName(X.fuClass(p[2]))) + ' · x1 ' + U.signed(V(p[2], 'edp2_salt_x1'), 2) + ' · c ' + U.signed(V(p[2], 'edp2_salt_c'), 2) + '</div>', e.clientX, e.clientY);
     };
     svg.onmouseleave = function () { U.hover.hide(); };
     svg.onclick = function (e) { var p = near(e); if (p) open(p[2]); };
   }
   // The sky card is the TNS page's, with two chips that follow the chosen sample
-  function sampleName(s) { return s.cls === 'core' ? 'P1 core' : s.cls ? s.cls + (G.byLevel[s.cls] ? ' · September' : '') : s.level; }
   function skyChips() {
-    var s = G.cur, on = {}, core = s.cls === 'core', mine = s.cls && !core ? [s.cls] : G.classes[s.level];
+    var s = G.cur, on = {}, hub = s.cls === 'hubble', mine = s.cls && !hub ? [s.cls] : G.classes[s.level];
     s.rows.forEach(function (i) { on[i] = true; });
     var fu = function (cs) { return cs.map(function (c) { return ['fu', c]; }); };
     var every = [].concat.apply([], G.levels.map(function (l) { return G.classes[l]; }));
-    return [{ id: 'smp', label: 'This sample: ' + sampleName(s), priv: true, tip: 'The candidates chosen above', test: function (i) { return on[i] === true; },
-      p: (core ? [['fucore', '1']] : []).concat(fu(mine)) },
-    { id: 'smprest', label: 'Rest of the list', priv: true, tip: 'Follow-up candidates outside this sample', test: function (i) { return !on[i] && !!X.fuLevel(X.fuClass(i)); },
-      p: core ? [['fucore', '0']].concat(fu(every)) : fu(every.filter(function (c) { return mine.indexOf(c) < 0; })) }];
+    return [{ id: 'smp', label: 'This sample: ' + nameOf(s), priv: true, tip: 'The candidates chosen above', test: function (i) { return on[i] === true; },
+      p: (hub ? [['fuhub', '1']] : []).concat(fu(mine)) },
+    { id: 'smprest', label: 'Rest of the list', priv: true, tip: 'Events of the list outside this sample', test: function (i) { return !on[i] && !!X.fuLevel(X.fuClass(i)); },
+      p: hub ? [['fuhub', '0']].concat(fu(every)) : fu(every.filter(function (c) { return mine.indexOf(c) < 0; })) }];
   }
 
   // ------------------------------------------------------------------ gallery
@@ -222,7 +218,7 @@
   function cardHtml(i) {
     var name = String(V(i, 'name')), dp2 = X.isDp2Only(i), type = V(i, 'type'), spt = V(i, 'edp2_fu_sptype'), sv = V(i, 'edp2_fu_s');
     return '<a class="card smp-card" data-i="' + i + '" href="#/object/' + encodeURIComponent(name) + '"><span class="top"><span class="nm' + (dp2 ? ' id' : '') + '"><span class="pfx">' + esc(V(i, 'prefix') || '') + '</span>' + esc(name) + '</span>' +
-      '<span class="pill outline" title="' + esc(K.FU_CLASS[X.fuClass(i)] || '') + '">' + esc(X.fuClass(i)) + (V(i, 'edp2_fu_core') === true ? ' · core' : '') + '</span></span>' +
+      '<span class="pill outline" title="' + esc(X.fuTip(X.fuClass(i)) + (V(i, 'edp2_fu_why') ? ' Reason: ' + V(i, 'edp2_fu_why') + '.' : '')) + '">' + esc(X.fuName(X.fuClass(i))) + '</span></span>' +
       '<span class="fig"><span class="im" data-im="' + i + '"><span class="sk"></span></span><span class="lc" data-lc="' + i + '"><span class="sk"></span></span></span>' +
       '<span class="ft">' + zHtml(i) + (U.isNum(sv) ? '<span title="Typing score: SN Ia versus core collapse, passes above ' + (S.meta.followup.s_pass || 2.79) + '">S <b>' + U.fx(sv, 1) + '</b></span>' : '') +
       (U.isNum(V(i, 'edp2_salt_x1')) ? '<span>x1 <b>' + U.signed(V(i, 'edp2_salt_x1'), 1) + '</b></span><span>c <b>' + U.signed(V(i, 'edp2_salt_c'), 2) + '</b></span>' : '') +
@@ -304,7 +300,7 @@
   // previous / next on the object page step through the gallery, and Back returns to the same place
   function remember() {
     G.y = window.scrollY;
-    if (X.setList) X.setList(query(G.cur, G.sort), { href: '#/samples/' + encodeURIComponent(G.cur.key), label: 'Samples · ' + (G.cur.cls || G.cur.level) });
+    if (X.setList) X.setList(query(G.cur, G.sort), { href: '#/samples/' + encodeURIComponent(G.cur.key), label: 'Samples · ' + nameOf(G.cur) });
   }
   function onClick(e) {
     var b = e.target.closest('[data-gpage]');

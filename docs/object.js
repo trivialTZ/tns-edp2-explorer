@@ -197,7 +197,7 @@
     var h = '<header class="obj-hero"><div class="obj-title"><h1 class="dp2-id" tabindex="-1"><span class="pfx">DP2</span>' + esc(id) + '</h1>' +
       '<div class="tags"><span class="pill outline">Not in TNS here</span>' + saltPill(i) + fuPill(i) +
       (rg ? '<a class="pill outline" href="#/explore?reg=' + encodeURIComponent(rg) + '">' + esc(U.regionLabel(rg)) + '</a>' : '') +
-      (U.isNum(V(i, 'edp2_salt_z')) ? '<span class="muted tabular">' + (V(i, 'edp2_fu_fit') === 'v11_specz' ? 'z = ' + U.fx(V(i, 'edp2_salt_z'), 4) + (X.fuZPrivate(i) ? ' (spectroscopic, not public)' : ' (spectroscopic)') :
+      (U.isNum(V(i, 'edp2_salt_z')) ? '<span class="muted tabular">' + (V(i, 'edp2_fu_fit') === 'specz' ? 'z = ' + U.fx(V(i, 'edp2_salt_z'), 4) + (X.fuZPrivate(i) ? ' (spectroscopic, not public)' : ' (spectroscopic)') :
         'SALT z ≈ ' + U.fx(V(i, 'edp2_salt_z'), 3)) + '</span>' : '') + '</div></div>';
     h += coordsHtml(ra, dec);
     h += '<div class="coords rids"><span class="coord"><span class="lbl">' + esc(K.RID_LABEL.dp2) + '</span><span class="mono">' + esc(id) + '</span>' + copyBtn(id, K.RID_LABEL.dp2 + ' ' + id) + '</span></div>';
@@ -218,11 +218,11 @@
     if (U.isNum(ra) && U.isNum(dec)) L.push(extLink('https://www.legacysurvey.org/viewer?ra=' + ra.toFixed(6) + '&dec=' + dec.toFixed(6) + '&layer=ls-dr10&zoom=16&mark=' + ra.toFixed(6) + ',' + dec.toFixed(6), 'Legacy Survey'));
     return h + '<div class="links" aria-label="External links">' + L.join('') + '</div></header>';
   }
-  // ------------------------------------------------------------------ December follow-up (team only; build/dp2_followup.py)
+  // ------------------------------------------------------------------ DP2 supernova samples (team only; build/dp2_followup.py)
   function fuPill(i) {
     var c = X.fuClass(i);
     if (!c) return '';
-    return '<a class="pill private" href="#/explore?fu=' + encodeURIComponent(c) + '" title="' + esc(K.FU_CLASS[c] || 'Follow-up class') + ' Show every candidate of this class">Follow-up ' + esc(c) + '</a>';
+    return '<a class="pill private" href="#/explore?fu=' + encodeURIComponent(c) + '" title="' + esc(X.fuTip(c)) + ' Show every event of this class">DP2 ' + esc(X.fuName(c)) + '</a>';
   }
   // the hint every non-public spectroscopic redshift carries
   function privZ(i) {
@@ -234,16 +234,19 @@
   function fuCardHtml(i) {
     var c = X.fuClass(i);
     if (!c) return '';
-    var m = S.meta.followup || {}, lvl = X.fuLevel(c), sp = U.isNum(m.s_pass) ? m.s_pass : 2.79, ssp = U.isNum(m.s_sp_pass) ? m.s_sp_pass : 6.38;
-    var h = '<section class="card salt-card fu-card" aria-labelledby="fu-h"><div class="lc-head"><h2 id="fu-h">Follow-up priority</h2>' +
+    var m = S.meta.followup || {}, lvl = X.fuLevel(c), st0 = X.fuStatus(c), sp = U.isNum(m.s_pass) ? m.s_pass : 2.79, ssp = U.isNum(m.s_sp_pass) ? m.s_sp_pass : 6.38;
+    var h = '<section class="card salt-card fu-card" aria-labelledby="fu-h"><div class="lc-head"><h2 id="fu-h">DP2 supernova sample</h2>' +
       '<span class="pill private">DP2 · team only</span></div>' +
-      '<p class="clf-lede">From the December 2026 follow-up of the DP2 SALT candidates with the full DP2 release: a priority for spectroscopic follow-up ' +
-      'from the light curve, an image check and host redshifts, not a classification. <a href="#/about">How the classes are set</a>.</p><dl class="facts">';
-    h += fact('Class', '<a class="pill private" href="#/explore?fu=' + encodeURIComponent(c) + '">' + esc(c) + '</a> <span class="muted">' + esc(lvl) + ' · ' + esc(K.FU_LEVEL_LABEL[lvl] || '') + '</span>',
-      esc(K.FU_CLASS[c] || ''));
-    var core = V(i, 'edp2_fu_core');
-    h += fact('Core', core === true ? '<a href="#/explore?fucore=1">Yes</a>' : core === false ? 'No' : '—',
-      core === true ? 'P1 and gold in the independent v11 refit too: the cleanest set' : lvl === 'P1' ? 'not gold in the v11 refit' : 'only P1 events can be core');
+      '<p class="clf-lede">From the whole DP2 release, with every candidate refitted the same way and sorted by its light curve, a typing score, an image check and catalogue checks. ' +
+      'Not a classification. <a href="#/about">How the samples are set</a>.</p><dl class="facts">';
+    h += fact('Sample', '<a class="pill private" href="#/explore?fu=' + encodeURIComponent(c) + '">' + esc(X.fuName(c)) + '</a>', esc(K.FU_LEVEL_DESC[lvl] || ''));
+    if (st0) h += fact('Status', esc(st0), V(i, 'edp2_fu_why') ? esc(V(i, 'edp2_fu_why')) : esc(K.FU_STATUS[st0]));
+    else if (V(i, 'edp2_fu_why')) h += fact('Checks', esc(V(i, 'edp2_fu_why')), 'found by the checks of this list; no status is given outside the three samples');
+    if (V(i, 'edp2_fu_note')) h += fact('Note', esc(V(i, 'edp2_fu_note')));
+    if (V(i, 'edp2_fu_hub') === true) h += fact('Hubble set', '<a href="#/explore?fuhub=1">Yes</a>', 'gold, not on hold, with a spectroscopic redshift of the host');
+    if (lvl !== 'gold' && V(i, 'edp2_fu_fail')) h += fact('First gold rule not met', esc(V(i, 'edp2_fu_fail')));
+    var pre = V(i, 'edp2_fu_pre');
+    if (pre != null) h += fact('Days with signal before peak', esc(String(pre).replace('2+', '2 or more')), 'whole days with a 5σ signal in the 10 rest-frame days before peak');
     var sv = V(i, 'edp2_fu_s'), cc = V(i, 'edp2_fu_cc');
     h += fact('Typing score S', U.isNum(sv) ? '<span class="tabular">' + U.fx(sv, 1) + '</span> <span class="muted">' + (sv > sp ? 'passes' : 'below the threshold') + '</span>' : '—',
       'SN Ia versus core-collapse templates, free redshift; passes above ' + sp + (cc ? ' · best core-collapse alternative: ' + esc(cc) : ''));
@@ -255,21 +258,27 @@
     var z = V(i, 'edp2_fu_specz'), tier = V(i, 'edp2_fu_sztier');
     h += fact('Spectroscopic redshift', U.isNum(z) ? '<span class="tabular">' + U.fx(z, 4) + '</span>' : 'None',
       U.isNum(z) ? (X.fuZPrivate(i) ? privZ(i) : esc(V(i, 'edp2_fu_szsrc') || '')) + (tier ? ' · ' + esc(tier) + (K.FU_SZ_TIER[tier] ? ', ' + esc(K.FU_SZ_TIER[tier]) : '') : '') : '');
-    var st = V(i, 'edp2_fu_sptype');      // shown as reported; it does not change the class above
+    var st = V(i, 'edp2_fu_sptype');      // shown as reported; it does not change the sample above
     if (st) h += fact('Type from a spectrum', esc(st), '<span class="zpriv">' + esc(X.fuSptypeSrc()) +
-      ', do not redistribute</span> · reported as is; the class above rests on the light curve');
+      ', do not redistribute</span> · reported as is; the sample above rests on the light curve');
+    if (V(i, 'edp2_fu_fit') === 'specz' && U.isNum(V(i, 'edp2_fu_zfree'))) h += fact('Redshift from the light curve alone', '<span class="tabular">' + U.fx(V(i, 'edp2_fu_zfree'), 3) + '</span>',
+      'the fit with a free redshift, which sets the sample');
     var za = V(i, 'edp2_fu_zalt');
-    if (U.isNum(za)) h += fact('Second possible redshift', '<span class="tabular">' + U.fx(za, 3) + '</span>', 'the v11 fit finds a second solution here; a host spectrum can tell them apart');
-    var org = V(i, 'edp2_fu_orig'), nid = V(i, 'edp2_fu_nid');
-    h += fact('Origin', esc(K.FU_ORIGIN[org] || org || '—') + (nid ? ' <span class="mono muted">' + esc(nid) + '</span>' : ''),
-      X.saltTier(i) ? 'in the September list' : 'not in the September list');
+    if (U.isNum(za)) h += fact('Another redshift that fits', '<span class="tabular">' + U.fx(za, 3) + '</span>', 'a second solution of the free-redshift fit, about as good or better; a host spectrum can tell them apart');
+    var pz = V(i, 'edp2_fu_pz');
+    if (U.isNum(pz)) h += fact('Host photo-z', '<span class="tabular">' + U.fx(pz, 2) + '</span>' + (U.isNum(V(i, 'edp2_fu_pzlo')) && U.isNum(V(i, 'edp2_fu_pzhi')) ? ' <span class="muted tabular">' + U.fx(V(i, 'edp2_fu_pzlo'), 2) + ' – ' + U.fx(V(i, 'edp2_fu_pzhi'), 2) + '</span>' : ''),
+      esc(V(i, 'edp2_fu_pzsrc') || '') + ' · 68% range · not used by the fit');
     var fit = V(i, 'edp2_fu_fit');
     h += fact('SALT fit shown', fit ? esc(K.FU_FIT[fit] || fit) : 'None', fit ? 'numbers in the SALT3 card below; the model is drawn on the lightcurve above' : 'no fit is shown for this candidate');
-    if (U.isNum(V(i, 'edp2_fu_snr'))) h += fact('Highest S/N', '<span class="tabular">' + U.fx(V(i, 'edp2_fu_snr'), 0) + '</span>');
+    if (U.isNum(V(i, 'edp2_fu_snr'))) h += fact('Highest S/N', '<span class="tabular">' + U.fx(V(i, 'edp2_fu_snr'), 0) + '</span>', 'best nightly point near peak');
+    var org = V(i, 'edp2_fu_orig'), nid = V(i, 'edp2_fu_nid'), old = V(i, 'edp2_fu_old');
+    h += fact('How it was found', esc(K.FU_ORIGIN[org] || org || '—') + (nid ? ' <span class="mono muted">' + esc(nid) + '</span>' : ''),
+      X.saltTier(i) ? 'in the September list' : 'not in the September list');
+    h += fact('List of December 18', old ? esc(old) + ' <span class="muted">' + esc(K.FU_OLD[old] || '') + '</span>' : 'Not on it',
+      V(i, 'edp2_fu_recheck') ? 'its reason then: ' + esc(V(i, 'edp2_fu_recheck')) : old ? 'the earlier class, replaced by the sample above' : '');
     var fl = fuFlags(V(i, 'edp2_fu_flags'));
-    if (fl.length) h += fact('Flags', fl.join('; '));
-    if (V(i, 'edp2_fu_recheck')) h += fact('Recheck', esc(V(i, 'edp2_fu_recheck')));
-    if (V(i, 'edp2_fu_note')) h += fact('Note', esc(V(i, 'edp2_fu_note')));
+    if (fl.length) h += fact('Minor flags', fl.join('; '), 'from the December 18 checks');
+    if (V(i, 'edp2_fu_nochk')) h += fact('Not checked', esc(V(i, 'edp2_fu_nochk')));
     return h + '</dl></section>';
   }
   function pm(v, e, d) { return U.isNum(v) ? '<span class="tabular">' + U.signed(v, d).replace('+', '') + (U.isNum(e) ? ' <span class="muted">± ' + U.fx(e, d) + '</span>' : '') + '</span>' : '—'; }
@@ -277,12 +286,12 @@
   function saltCardHtml(i) {
     var t = X.saltTier(i), cls = X.fuClass(i), fit = cls ? V(i, 'edp2_fu_fit') : null;
     if (!t && !cls) return '';
-    if (cls && !fit) return '';       // a follow-up row without a fit: its follow-up card says so
+    if (cls && !fit) return '';       // a list row without a fit: its sample card says so
     var nested = t === 'strict' ? 'in all three tiers' : t === 'good' ? 'in good and broad, not strict' : 'in broad only';
     var h = '<section class="card salt-card" aria-labelledby="salt-h"><div class="lc-head"><h2 id="salt-h">SALT3 fit</h2>' +
       '<span class="pill private">DP2 · team only</span></div>';
     if (cls) {
-      h += '<p class="clf-lede">The fit the December follow-up list uses: <b>' + esc(K.FU_FIT[fit] || fit) + '</b>. ' +
+      h += '<p class="clf-lede">The fit of the DP2 sample list: <b>' + esc(K.FU_FIT[fit] || fit) + '</b>. ' +
         (t ? 'In the September whole-DP2 search this candidate was tier <b>' + esc(K.SALT_LABEL[t] || t) + '</b> (' + nested + ', a fit-quality tier). ' : 'It is not in the September list. ') +
         'A good fit does not make a confirmed SN Ia.</p><dl class="facts">';
     } else {
@@ -290,8 +299,8 @@
         'Tier <b>' + esc(K.SALT_LABEL[t] || t) + '</b>, ' + nested + '. These are fit-quality tiers, not spectroscopic classifications: ' +
         'a candidate is not a confirmed SN Ia, and the fit uses the pipeline’s working noise model.</p><dl class="facts">';
     }
-    var zfix = fit === 'v11_specz';
-    h += fact(zfix ? 'Redshift (fixed at the spectroscopic z)' : fit === 'v11_photoz' ? 'Redshift (SALT, host photo-z prior)' : 'Redshift (SALT, photometric)',
+    var zfix = fit === 'specz';
+    h += fact(zfix ? 'Redshift (fixed at the spectroscopic z)' : 'Redshift (SALT, photometric)',
       pm(V(i, 'edp2_salt_z'), zfix ? null : V(i, 'edp2_salt_zerr'), zfix ? 4 : 3), zfix && X.fuZPrivate(i) ? privZ(i) : zfix && V(i, 'edp2_fu_szsrc') ? esc(V(i, 'edp2_fu_szsrc')) : '');
     var t0 = V(i, 'edp2_salt_t0');
     h += fact('Peak time t0', U.isNum(t0) ? esc(U.niceDate(t0)) : '—', U.isNum(t0) ? 'MJD ' + U.fx(t0, 2) + (U.isNum(V(i, 'edp2_salt_t0err')) ? ' ± ' + U.fx(V(i, 'edp2_salt_t0err'), 2) + ' d' : '') : '');

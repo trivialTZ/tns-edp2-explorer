@@ -115,11 +115,10 @@
         { id: 'notns', label: 'Not in TNS (DP2 only)', priv: true, test: X.isDp2Only, p: [['pre', 'DP2']] });
     }
     if (team && U.has('edp2_fu')) {
-      // December follow-up: P1 (all four P1 classes) and the whole list
-      var p1 = (X.F.fuByLevel || {}).P1 || [];
-      d.push({ id: 'fuP1', label: 'Follow-up P1', priv: true, test: function (i) { return X.fuLevel(X.fuClass(i)) === 'P1'; }, p: p1.map(function (c) { return ['fu', c]; }) },
-        { id: 'fu', label: 'On the follow-up list', priv: true, test: function (i) { return !!X.fuClass(i); },
-          p: [].concat.apply([], K.FU_LEVELS.map(function (l) { return ((X.F.fuByLevel || {})[l] || []).map(function (c) { return ['fu', c]; }); })) });
+      // DP2 samples: gold, and the three samples together (the list also holds events outside them)
+      var fuP = function (ls) { return [].concat.apply([], ls.map(function (l) { return ((X.F.fuByLevel || {})[l] || []).map(function (c) { return ['fu', c]; }); })); };
+      d.push({ id: 'fuG', label: 'DP2 gold sample', priv: true, test: function (i) { return X.fuLevel(X.fuClass(i)) === 'gold'; }, p: fuP(['gold']) },
+        { id: 'fu', label: 'All three DP2 samples', priv: true, test: function (i) { return K.FU_SAMPLES.indexOf(X.fuLevel(X.fuClass(i))) >= 0; }, p: fuP(K.FU_SAMPLES) });
     }
     if (U.has('debass')) d.push({ id: 'debass', label: 'DEBASS target', test: function (i) { return !!U.V(i, 'debass'); }, p: [['debass', 'FINISHED'], ['debass', 'YES']] });
     d.push({ id: 'ia', label: 'SN Ia', test: function (i) { return U.classGroup(U.V(i, 'type')) === 'Ia'; }, p: [['cg', 'Ia']] });

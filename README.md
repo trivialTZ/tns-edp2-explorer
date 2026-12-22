@@ -13,10 +13,11 @@ FASTDB's processing version.
 
 ## What each page has
 
-- **Samples** (Home once team access is unlocked, and in the private build; `docs/samples.js`): the December 2026
-  DP2 follow-up list by level (P1, P2, P3, P4, hold), class or core set (`#/samples/P1`, `#/samples/P1a`,
-  `#/samples/core`), with its redshift and x1-c distributions, a gallery of DP2 stamps, nightly light curves and
-  SALT3 models, and the TNS page's sky card with two more chips (this sample, rest of the list). Locked visitors see a note on what the samples are, then the public TNS catalogue.
+- **Samples** (Home once team access is unlocked, and in the private build; `docs/samples.js`): the Type Ia supernova
+  samples from the whole DP2 release by level (Gold, Gold-R, Wide, then Supplement and Not selected), status (ok, look, hold)
+  or Hubble set (`#/samples/gold`, `#/samples/gold-look`, `#/samples/hubble`), with redshift and x1-c distributions, a gallery
+  of DP2 stamps, nightly light curves and SALT3 models, and the TNS page's sky card with two more chips (this sample, rest of
+  the list). Locked visitors see a note on what the samples are, then the public TNS catalogue.
 - **TNS catalogue** (`#/tns`; on Home while the samples are locked; `docs/home.js`): totals, sky map, discoveries
   over time, "Did Rubin see it first?", sources and well-sampled transients.
 - **Explore**: faceted filters (type, region, DEBASS, sources, Rubin first?, metaDEBASS confidence and more), a table or sky view, all in the URL.
@@ -25,13 +26,14 @@ FASTDB's processing version.
   for ZTF) and its trust in broker calls where it has a trust model, and public TNS spectra.
 - **Classifiers**: how often each broker classifier was right on the TNS-typed objects after 3, 5 and
   10 detections (`build/classifiers.py`). metaDEBASS is a meta-layer, not a classifier, so it is not graded.
-- **Team only (encrypted layer)**: the DP2 SALT candidates (`build/dp2_salt.py`) and their December 2026
-  follow-up (`build/dp2_followup.py`): priority classes P1a to Nhold for spectroscopic follow-up (not
-  classifications), with a Follow-up card on object pages, class / core / origin / typing-score facets and
-  columns in Explore (`#/explore?fu=P1a`; its default order lists the samples first) and a plain-English section in About.
+- **Team only (encrypted layer)**: the DP2 SALT candidates (`build/dp2_salt.py`) and the DP2 supernova samples
+  (`build/dp2_followup.py`; since 2026-12-22 the sample list, version 5, which replaced the follow-up priorities of
+  2026-12-18): levels and a status (not classifications), with a sample card on object pages, facets for sample, Hubble set,
+  December 18 class, origin and typing score and columns in Explore (`#/explore?fu=gold-ok`; its default order lists the
+  samples first) and a plain-English section in About.
   Non-public spectroscopic redshifts appear on object pages; `K.FU_PRIVATE_Z_IN_TABLES` in `docs/app.js`
   decides whether tables show them too (on since 2026-12-18; SCHEMA.md section 3). Types read from spectra of
-  the supernova that are not public are shown as "type from a spectrum" and do not change the class.
+  the supernova that are not public are shown as "type from a spectrum".
 - **Data**: `docs/data/download/` (catalogue, all public photometry, classifier outputs, MANIFEST.json),
   a Python example, and how to cite. `CITATION.cff` and `.zenodo.json` describe the repository for GitHub's
   "Cite this repository" and for Zenodo.
@@ -53,7 +55,7 @@ project), and the Fink ZTF API did not answer during the 2026-09-24 run, so Fink
 | Rubin alert cutouts, broker classifications, metaDEBASS scores, bulk downloads | yes | yes | yes |
 | EDP2 `DiaSource` and `ForcedSourceOnDiaObject` photometry, DP2 diaObjectIds and separations | **no** (ciphertext only) | yes, decrypted in the browser | yes |
 | DP2 deep-coadd image stamps | **no** (ciphertext only) | yes, decrypted in the browser | yes |
-| DP2 SALT candidates and the December follow-up list (priority classes, typing scores, image check, spectroscopic redshifts incl. non-public ones) | **no** (ciphertext only) | yes, decrypted in the browser | yes |
+| DP2 SALT candidates and the DP2 supernova samples (levels, typing scores, image check, spectroscopic redshifts incl. non-public ones) | **no** (ciphertext only) | yes, decrypted in the browser | yes |
 
 Rubin DP2 catalog products are proprietary for Rubin data-rights holders under
 the [Rubin Data Policy](https://ls.st/rdo-013) (RDO-13, DPOL-506 and DPOL-516),

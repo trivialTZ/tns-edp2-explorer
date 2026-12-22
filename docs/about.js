@@ -64,7 +64,7 @@
     var built = U.fmtBuilt(M.built);
     document.getElementById('view-about').innerHTML = '<article class="wrap"><div class="prose">' +
       '<p class="eyebrow">About</p><h1>' + (X.hasSamples() ? 'DP2 supernova samples and the TNS catalogue' : 'A lightcurve browser for the Rubin EDP2 footprint') + '</h1>' +
-      '<p class="lede">' + (X.hasSamples() ? '<a href="#/">Samples</a> shows our Type Ia supernova candidates from Rubin DP2, sorted by priority for spectroscopic follow-up. The <a href="#/tns">TNS catalogue</a> gathers the ' :
+      '<p class="lede">' + (X.hasSamples() ? '<a href="#/">Samples</a> shows our Type Ia supernova samples from Rubin DP2. The <a href="#/tns">TNS catalogue</a> gathers the ' :
         'This site gathers the ') + U.fint(S.nTns) + ' transients reported to the Transient Name Server between ' + esc(span) +
       ' whose positions fall inside the Rubin EDP2 visit footprint, and overlays every lightcurve we could find for them.</p>' +
       '<p class="note">' + (M.team ? 'Public build with the team-access layer unlocked in this browser' : S.isPrivate ? 'Private build' : 'Public build') +
@@ -130,37 +130,33 @@
       '<li>Link-outs to <a href="https://www.wiserep.org/" target="_blank" rel="noopener">WISeREP</a> (Yaron &amp; Gal-Yam 2012, PASP 124, 668) and the <a href="https://www.legacysurvey.org/" target="_blank" rel="noopener">DESI Legacy Imaging Surveys</a> viewer. Charts use <a href="https://plotly.com/javascript/" target="_blank" rel="noopener">Plotly.js</a>; the browsing flow follows LSST DESC FASTDB.</li>' +
       '</ul><p>To cite the site and these sources, see <a href="#/data">Data &amp; citation</a>.</p></div></article>';
   }
-  // Team only: the December follow-up of the DP2 candidates (build/dp2_followup.py). Every number comes from meta.followup.
+  // Team only: the DP2 supernova samples (build/dp2_followup.py). Every count comes from meta.followup.
   function fuAbout() {
     var m = S.meta.followup;
     if (!m || !m.by_level) return '';
-    var L = m.by_level, n = function (v) { return U.fint(v || 0); };
-    var lvl = function (k, cls) { return '<strong>' + esc(k) + '</strong> (' + n(L[k]) + (cls ? '; ' + cls : '') + ')'; };
-    var bc = m.by_cls || {}, cl = function (ks) { return ks.filter(function (k) { return bc[k]; }).map(function (k) { return esc(k) + ' ' + n(bc[k]); }).join(', '); };
-    return '<h2>DP2 follow-up priorities <span class="pill private" style="vertical-align:middle">team only</span></h2>' +
-      '<p>In December 2026 the DP2 SALT candidates (next section) were revisited with the full DP2 release, and ' + n(m.n) + ' events were ranked for spectroscopic follow-up. ' +
-      'Each was refitted with SALT3 after bad exposures and streaks were removed, and again with a corrected search code (v11), with the redshift held fixed where the host has a spectroscopic redshift. ' +
-      'A typing score S compares the SN Ia fit with fits of 48 core-collapse templates on the same nightly points. It passes above ' + esc(m.s_pass) + ', a threshold fixed on simulations before the real results were read (above ' + esc(m.s_sp_pass) +
-      ' when the redshift is held at a spectroscopic value). DP2 single-visit and template images were checked for artefacts and for events at the host nucleus. ' +
-      'New searches (the corrected code over the whole of DP2, a search for faint events in the deep fields, and searches at known or photometric host redshifts) added ' + n(m.n_new) +
-      ' events that are not in the September list; their classes start with N.</p><ul>' +
-      '<li>' + lvl('P1', cl(['P1a', 'P1b', 'P1u', 'NP1a', 'NP1b'])) + ', top priority: a gold light curve, the typing passes, the two SALT fits agree on the redshift, at least one model fits, no serious flag, and no TNS report long before the event. ' +
-        'P1a has no minor concern and a clean image check; P1b has a minor concern; P1u reached the gold level only after the refits or at a fixed spectroscopic redshift. ' +
-        n(m.n_core_p1 || m.n_core) + ' P1 events are <em>core</em>: they also reach the gold level in the independent v11 refit, so start with those.</li>' +
-      '<li>' + lvl('P2', cl(['P2', 'NP2'])) + ', recheck first: gold and the typing passes, but one of the list checks fails; the page gives the reason.</li>' +
-      '<li>' + lvl('P3', cl(['P3', 'NP3'])) + ', silver reserve: a silver light curve that passes the same checks.</li>' +
-      '<li>' + lvl('P4', cl(['P4', 'NP4'])) + ', extended reserve: passes the extended standard of the v11 refit and the typing. A reserve, not a recommendation.</li>' +
-      '<li>' + lvl('hold', cl(['hold', 'Nhold'])) + ', not recommended: the typing fails, or other evidence speaks against a SN Ia. This is not “certainly not a SN Ia”: in simulations about 0.2% to 5% of normal SNe Ia, and most peculiar ones, end up here.</li></ul>' +
-      '<p>These are light-curve-based priorities for spectroscopic follow-up, not classifications. The estimate of core-collapse contamination comes from simulations, which contain no AGN, TDE or SLSN: ' +
-      'after the typing cut it is about 0.5% to 4.4% of the gold class, depending on whether real core-collapse supernovae look like the template library. ' +
-      'The Hubble residual on each SALT card is information only and was never used to select or rank. The image check’s “near the host nucleus” also flags about one real supernova in six, and “inconclusive” usually means too faint to test.</p>' +
+    var L = m.by_level, bc = m.by_cls || {}, n = function (v) { return U.fint(v || 0); };
+    var lvl = function (k) {
+      var st = K.FU_SAMPLES.indexOf(k) < 0 ? '' : '; ' + Object.keys(K.FU_STATUS).map(function (s) { return esc(s) + ' ' + n(bc[k + '-' + s]); }).join(', ');
+      return '<li><strong>' + esc(K.FU_LEVEL_LABEL[k]) + '</strong> (' + n(L[k]) + st + '). ' + esc(K.FU_LEVEL_DESC[k]) + '</li>';
+    };
+    return '<h2>DP2 supernova samples <span class="pill private" style="vertical-align:middle">team only</span></h2>' +
+      '<p>Two searches of the whole DP2 release, neither of which looks at redshifts, gave the candidates for the samples. All were then refitted the same way: bad exposures and streaks removed, one SALT3 code, one typing. ' +
+      'The sorting rules were written down before the results of this refit were read; the looser rule of Gold-R was proposed after looking at earlier fits. ' + n(m.n_samples) + ' events are in the three samples below, and ' + n(m.n - m.n_samples) + ' more are kept on the list. ' +
+      'This list replaces the follow-up priorities of December 18 (P1 to P4 and hold); each page still gives the earlier class.</p><ul>' + K.FU_LEVELS.map(lvl).join('') + '</ul>' +
+      '<p>Within a sample, <strong>ok</strong> means that no check raised a flag. <strong>look</strong> means something to check first: two fits disagree on the redshift, another redshift fits as well, neither model fits well, a serious light-curve flag, or many exposures removed. ' +
+      '<strong>hold</strong> means the typing fails at the spectroscopic redshift, a spectrum shows another type, or a known star, variable or quasar is at the position.</p>' +
+      '<p>The typing score S compares the SN Ia fit with fits of 48 core-collapse templates to the same points. It passes above ' + esc(m.s_pass) + ' (above ' + esc(m.s_sp_pass) + ' when the redshift is held at a spectroscopic value), a threshold fixed on simulations before the real results were read. ' +
+      'Those simulations contain no AGN, TDE or SLSN, and there is no overall purity or completeness for any sample. The Hubble residual on each SALT card is information only and was never used to select. ' +
+      'The image check’s “near the host nucleus” also flags about one real supernova in six, and “inconclusive” usually means too faint to test.</p>' +
+      '<p>A redshift from the light curve alone can be wrong even when the status is ok. ' + n(m.n_zalt) + ' sample events have another redshift that fits about as well or better, and their pages give it. ' +
+      'For a Hubble diagram use the <a href="#/samples/hubble">Hubble set</a>: ' + n(m.n_hubble) + ' gold events with a spectroscopic redshift of the host, fitted at that redshift (' + n(m.n_hubble_public) + ' of the redshifts are public).</p>' +
       '<p>' + n(m.n_specz) + ' list events have a spectroscopic redshift: ' + n(m.n_specz_public) + ' from published catalogues or TNS' +
       (m.n_specz_private ? ', and ' + n(m.n_specz_private) + ' that are not public. Those are marked “not public” on their pages and must not be passed on' +
         (K.FU_PRIVATE_Z_IN_TABLES ? '' : '; tables, filters and CSV files here show “on page” in their place') : '') + '. ' +
-      n(m.n_on_tns) + ' events are TNS objects on this site and carry the follow-up on their own page; the others have DP2 pages' + (m.n_new_rows ? ' (' + n(m.n_new_rows) + ' of them new)' : '') + '. ' +
+      n(m.n_on_tns) + ' events are TNS objects on this site and carry the sample on their own page; the others have DP2 pages. ' +
       (m.n_sptype ? n(m.n_sptype) + (m.n_sptype === 1 ? ' list event also has' : ' list events also have') + ' a type read from a spectrum of the supernova that is not public; ' +
-        'its page shows it as “type from a spectrum”, not to be passed on. It does not change the class, which still rests on the light curve. ' : '') +
-      'On a list event’s page the SALT numbers come from the list’s fit, and the lightcurve shows that fit’s nightly input points; points its outlier clip dropped are drawn as ×.</p>';
+        'its page shows it as “type from a spectrum”, not to be passed on. ' : '') +
+      'On a list event’s page the SALT numbers come from the uniform refit, at the spectroscopic redshift where there is one. The lightcurve shows that fit’s nightly input points; points its outlier clip dropped are drawn as ×.</p>';
   }
   // Team only: the DP2 SALT list (build/dp2_salt.py).
   function saltAbout() {

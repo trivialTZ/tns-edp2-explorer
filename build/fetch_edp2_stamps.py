@@ -28,8 +28,8 @@ Usage:
   python build/fetch_edp2_stamps.py --fix-clipped     refetch clipped cutouts saved without cx, cy
   python build/fetch_edp2_stamps.py --scope salt      DP2 SALT-pass candidates not in the catalogue
                                                       (PRIVATE/dp2_salt, strict tier first; name = diaObjectId),
-                                                      then the new rows of the December follow-up list
-                                                      (PRIVATE/dp2_followup, build/dp2_followup.py) if it is there
+                                                      then the new rows of the DP2 sample list
+                                                      (PRIVATE/dp2_samples_v5, build/dp2_followup.py) if it is there
   python build/fetch_edp2_stamps.py --scope followup  only those new follow-up rows
 Only missing <name>_<band>.npz files are fetched, so a rerun after new rows arrive costs just those cutouts.
 """
@@ -205,9 +205,9 @@ def needs_fix(path: Path) -> bool:
 
 
 def followup_targets() -> pd.DataFrame:
-    """New rows of the December follow-up list (rows of their own on the site; build/dp2_followup.py), by class.
+    """New rows of the DP2 sample list (rows of their own on the site; build/dp2_followup.py), by class.
 
-    Empty when PRIVATE/dp2_followup is absent or incomplete. Follow-up events that sit on a TNS row use that
+    Empty when PRIVATE/dp2_samples_v5 is absent or incomplete. Follow-up events that sit on a TNS row use that
     row's stamps (scopes matched / coadd), and September candidates are covered by salt_targets()."""
     import dp2_followup as FU  # noqa: PLC0415
     import dp2_salt as D  # noqa: PLC0415
@@ -230,7 +230,7 @@ def salt_targets(followup: str = "also") -> pd.DataFrame:
     if followup in ("also", "only"):
         f = followup_targets()
         f = f[~f["diaObjectId"].isin(c["diaObjectId"])]
-        log(f"{len(f):,} new rows of the December follow-up list")
+        log(f"{len(f):,} new rows of the DP2 sample list")
         c = f if followup == "only" else pd.concat([c, f], ignore_index=True) if len(f) else c
     p = pd.read_parquet(FC.PATCHES)
     hits = FC.contains(p, c["ra"].to_numpy(float), c["dec"].to_numpy(float))

@@ -1,11 +1,13 @@
-"""Team-only list: the December 2026 follow-up of the DP2 SALT candidates (PROPRIETARY; encrypted layer only).
+"""Team-only list: the Type Ia supernova samples of Rubin DP2 (PROPRIETARY; encrypted layer only).
 
-The follow-up revisited the September SALT candidates (build/dp2_salt.py) with the full DP2 release and gave
-each event a priority for spectroscopic follow-up: P1 (P1a, P1b, P1u, NP1b), P2 / NP2 (recheck first), P3 / NP3
-(silver reserve), P4 / NP4 (extended reserve) and hold / Nhold (not recommended). An "N" in front marks an
-event that is not in the September list. The classes rest on light curves (SALT3 fits and an Ia versus
-core-collapse typing score), an image check and spectroscopic host redshifts. They are priorities, not
-classifications.
+Every candidate of the two DP2 searches was refitted the same way (same exposure cuts, same SALT3 code, same typing) and
+sorted by rules written down beforehand. `cls` = level, and for the three samples a status:
+  gold      gold light curve, typing passed                      gold_R    gold except that the signal before peak is short
+  wide      silver or extended light curve, typing passed        supplement  added at a known redshift, by a spectrum or a targeted search
+  unselected  on the earlier list (December 18), in none of the samples
+  -ok no check raised a flag   -look something to check first   -hold evidence against a normal SN Ia, or a known star or quasar
+Samples rest on light curves, a typing score, an image check and catalogue checks. They are not classifications.
+The list of December 18 (priority classes P1a ... Nhold) stays in the column edp2_fu_old.
 
 Spectroscopic redshifts are public (published catalogues, TNS) or not public (specz_public False; the export labels
 them with a source name ending in "(not public)"). Since 2026-12-18 the owner allows both in the team layer; the
@@ -13,9 +15,9 @@ front end shows non-public values on object pages and, unless docs/app.js K.FU_P
 marker in tables, filters, sorting and CSV exports instead (also for the SALT z of a fit fixed at such a redshift);
 the owner chose true on 2026-12-18. Types read from non-public spectra of the SN itself (spec_type, owner's decision
 of 2026-12-18) are shown as "type from a spectrum" with the label meta.json gives as sptype_src (else
-DEFAULT_SPTYPE_SRC); they do not change the class. The export may lack the column (older files): then no row has one.
+DEFAULT_SPTYPE_SRC).
 
-Input: PRIVATE/dp2_followup/ (or $TNSX_FOLLOWUP_DIR), written by the export in rubin_hackathon; CONTRACT.md there
+Input: PRIVATE/dp2_samples_v5/ (or $TNSX_FOLLOWUP_DIR), written by the export in rubin_hackathon; CONTRACT.md there
 defines list.parquet, lc.parquet, model.parquet, overlap.parquet and meta.json. The layer is used only when all
 of them and a README.md that records a passed audit are present; otherwise the build is exactly as before.
 Everything here is Rubin DP2 data or derived from it, so it reaches the site only through crypto_layer
@@ -30,9 +32,10 @@ Placement (one candidate per row, as for the September list):
 Home gallery: gallery_shards() packs a small copy of every list event (stamp, nightly points near the event and the
 model, both with the fit's baseline removed) into extra shards of their own, numbered after the rows' shards, under
 GALLERY_KEY. They hold no catalogue rows; payload["followup"]["gallery"] says which shards each level needs.
-For list rows the SALT columns edp2_salt_{z,...,mwebv} come from the follow-up fit (`fit`), the shards carry its
+For list rows the SALT columns edp2_salt_{z,...,mwebv} come from the uniform fit (`fit`: free redshift, or fixed at the
+spectroscopic redshift where there is one; the free redshift is then edp2_fu_zfree), the shards carry its
 nightly input points (edp2_night; points its outlier clip dropped carry NOT_USED in their note) and its model
-(edp2_salt), and the edp2_fu* columns describe the priority. The September tier (edp2_salt) stays. Rows that are
+(edp2_salt), and the edp2_fu* columns describe the sample. The September tier (edp2_salt) stays. Rows that are
 not on the list are unchanged. A list row without a fit has no SALT numbers and no model.
 """
 from __future__ import annotations
@@ -50,11 +53,14 @@ import common as C
 import dp2_salt as D
 import stamps as ST
 
-DIR = Path(os.environ.get("TNSX_FOLLOWUP_DIR", C.PRIVATE / "dp2_followup"))
+DIR = Path(os.environ.get("TNSX_FOLLOWUP_DIR", C.PRIVATE / "dp2_samples_v5"))
 FILES = ("list.parquet", "lc.parquet", "model.parquet", "overlap.parquet", "meta.json", "README.md")
-LEVELS = ["P1", "P2", "P3", "P4", "hold"]
-ORIGINS = ["list", "extended", "upgraded", "research", "deep", "photoz", "known_z", "private_z"]
-FITS = ["v10", "v11", "v11_specz", "v11_photoz"]
+LEVELS = ["gold", "gold_R", "wide", "supplement", "unselected"]
+SAMPLES = LEVELS[:3]                  # the levels with a status
+STATUS = ["ok", "look", "hold"]
+OLD = ["P1a", "P1b", "P1u", "NP1b", "P2", "NP2", "P3", "NP3", "P4", "NP4", "hold", "Nhold"]      # classes of the December 18 list
+ORIGINS = ["list", "extended", "upgraded", "research", "deep", "photoz", "known_z", "private_z", "uniform"]
+FITS = ["free", "specz"]
 IMG = ["clean", "nuclear", "inconclusive"]
 S_PASS, S_SP_PASS = 2.79, 6.38      # typing-score thresholds: free z (fixed on simulations); at the spectroscopic z
 GALLERY_KEY = "_gallery"            # reserved key of a gallery shard (docs/team.js, docs/samples.js)
@@ -62,7 +68,7 @@ GALLERY_SIZE, GALLERY_DT, GALLERY_PAD = 150, 2, 15      # events per shard; mode
 NOT_USED = "not used by the fit (outlier clip)"      # note of a nightly point the fit clipped (docs/object.js)
 SOURCE_DESC = ("Rubin DP2 ForcedSourceOnDiaObject difference flux, usable points (seven quality flags clear) combined "
                "per band and night by inverse variance: the points the SALT3 fit took as input. For rows of the "
-               "December follow-up list bad exposures and streaks are removed first, and points the fit clipped are "
+               "DP2 sample list bad exposures and streaks are removed first, and points the fit clipped are "
                "marked")
 
 # site column -> (list column, decimals): the SALT numbers of a list row come from its follow-up fit
@@ -71,18 +77,22 @@ SALT_FROM = {"edp2_salt_z": ("z", 4), "edp2_salt_zerr": ("z_err", 4), "edp2_salt
              "edp2_salt_c": ("c", 4), "edp2_salt_cerr": ("c_err", 4), "edp2_salt_rchi2": ("rchi2", 3),
              "edp2_salt_dmu": ("dmu", 3), "edp2_salt_mwebv": ("ebv", 4)}
 SALT_INT = {"edp2_salt_dof": "dof", "edp2_salt_nights": "n_nights", "edp2_salt_nsig5": "n_sig5"}
-FU_COLS = ["edp2_fu", "edp2_fu_lvl", "edp2_fu_core", "edp2_fu_orig", "edp2_fu_nid", "edp2_fu_id", "edp2_fu_fit",
-           "edp2_fu_s", "edp2_fu_ssp", "edp2_fu_cc", "edp2_fu_img", "edp2_fu_specz", "edp2_fu_szpub", "edp2_fu_szsrc",
-           "edp2_fu_sztier", "edp2_fu_zalt", "edp2_fu_flags", "edp2_fu_recheck", "edp2_fu_note", "edp2_fu_snr",
-           "edp2_fu_sptype"]
+# site column -> (list column, kind): text, an int for decimals, or bool
+FU_FROM = {"edp2_fu": ("cls", str), "edp2_fu_lvl": ("level", str), "edp2_fu_st": ("status", str), "edp2_fu_hub": ("hubble", bool),
+           "edp2_fu_orig": ("origin", str), "edp2_fu_nid": ("nid", str), "edp2_fu_old": ("old_cls", str), "edp2_fu_id": ("diaObjectId", str),
+           "edp2_fu_fit": ("fit", str), "edp2_fu_s": ("S", 2), "edp2_fu_ssp": ("S_sp", 2), "edp2_fu_cc": ("cc_type", str), "edp2_fu_img": ("img", str),
+           "edp2_fu_specz": ("specz", 5), "edp2_fu_szpub": ("specz_public", bool), "edp2_fu_szsrc": ("specz_src", str), "edp2_fu_sztier": ("specz_tier", str),
+           "edp2_fu_zfree": ("z_free", 4), "edp2_fu_zalt": ("z_alt", 4), "edp2_fu_pz": ("photoz", 3), "edp2_fu_pzlo": ("photoz_lo", 3),
+           "edp2_fu_pzhi": ("photoz_hi", 3), "edp2_fu_pzsrc": ("photoz_src", str), "edp2_fu_pre": ("pre", str), "edp2_fu_fail": ("fail", str),
+           "edp2_fu_why": ("why", str), "edp2_fu_note": ("note", str), "edp2_fu_nochk": ("unchecked", str), "edp2_fu_recheck": ("recheck", str),
+           "edp2_fu_flags": ("flags", str), "edp2_fu_snr": ("snr_max", 1), "edp2_fu_sptype": ("spec_type", str)}
+FU_COLS = list(FU_FROM)
 SPTYPES = ["Ia (secure)", "Ia (probable)", "Ib/c (probable)"]      # spec_type values of CONTRACT.md
 NIGHT_COLS = ["n_edp2_night", "t0_edp2_night", "t1_edp2_night"]
-REQUIRED = ["diaObjectId", "ra", "dec", "in_sept", "cls", "fit"]
-OPTIONAL = ["ebv", "core", "origin", "nid", "z", "z_err", "t0", "t0_err", "x1", "x1_err", "c", "c_err", "x0", "rchi2",
-            "dof", "n_nights", "n_sig5", "specz", "specz_public", "specz_src", "specz_tier", "S", "S_sp", "cc_type", "img", "z_alt",
-            "flags", "recheck", "note", "snr_max", "dmu", "tns_name", "tns_type", "spec_type"]
-TEXT = ["cls", "origin", "nid", "fit", "specz_src", "specz_tier", "cc_type", "img", "flags", "recheck", "note",
-        "tns_name", "tns_type", "spec_type"]
+REQUIRED = ["diaObjectId", "ra", "dec", "in_sept", "cls", "level", "status", "fit"]
+SALT_IN = ["ebv", "z", "z_err", "t0", "t0_err", "x1", "x1_err", "c", "c_err", "x0", "rchi2", "dof", "n_nights", "n_sig5", "dmu", "tns_name", "tns_type"]
+OPTIONAL = SALT_IN + [c for c, _ in FU_FROM.values() if c not in REQUIRED]
+TEXT = [c for c, k in FU_FROM.values() if k is str and c != "diaObjectId"] + ["tns_name", "tns_type"]
 
 # Defence in depth for CONTRACT.md rule 2: SHA-256 of lower-case words and word pairs that must not reach the site.
 # Only hashes live here, so the words themselves never enter this repository. Reduction words are refused everywhere;
@@ -95,18 +105,23 @@ NOT_PUBLIC = "(not public)"           # every label of a non-public redshift or 
 _LABELLED = re.compile(r"(\(not public\)|,\s*not public\))\s*$", re.I)
 DEFAULT_SPTYPE_SRC = "spectrum (not public)"   # label of spec_type when meta.json has no sptype_src
 _CJK = re.compile(r"[\u2e80-\u9fff\uf900-\ufaff\uff00-\uffef]")     # site strings are English (rule 5)
-_CLASS = re.compile(r"N?(P[1-4])[a-z]?|N?hold")
+
+
+def split(cls) -> tuple[str | None, str | None]:
+    """(level, status) of a class: "gold-look" -> ("gold", "look"), "supplement" -> ("supplement", None); (None, None) if it is not one."""
+    lv, _, st = str(cls).partition("-") if isinstance(cls, str) else ("", "", "")
+    ok = st in STATUS if lv in SAMPLES else lv in LEVELS and "-" not in cls
+    return (lv, st or None) if ok else (None, None)
 
 
 def level(cls) -> str | None:
-    """P1 / P2 / P3 / P4 / hold of a class (NP1b -> P1, Nhold -> hold); None if it is not a class."""
-    m = _CLASS.fullmatch(str(cls)) if isinstance(cls, str) else None
-    return None if m is None else (m.group(1) or "hold")
+    return split(cls)[0]
 
 
 def class_key(cls: str) -> tuple:
-    """Display order: by level, the September list before new (N) events, then the letter (P1a, P1b, P1u, NP1b)."""
-    return (LEVELS.index(level(cls)), cls.startswith("N"), cls)
+    """Display order: by level, then ok, look, hold."""
+    lv, st = split(cls)
+    return (LEVELS.index(lv), STATUS.index(st) if st else 0)
 
 
 def status() -> tuple[bool, str]:
@@ -197,9 +212,7 @@ def read_list() -> pd.DataFrame:
     if miss:
         raise SystemExit(f"refusing: {DIR / 'list.parquet'} lacks {miss} (CONTRACT.md)")
     opt = [c for c in OPTIONAL if c not in L]
-    if opt == ["spec_type"]:
-        L["spec_type"] = None                    # an export written before the spec_type column: no row has one
-    elif opt:
+    if opt:
         print(f"[followup] list.parquet has no {opt}; shown as empty")
         for c in opt:
             L[c] = None
@@ -208,10 +221,10 @@ def read_list() -> pd.DataFrame:
         raise SystemExit("refusing: list.parquet diaObjectIds are not unique")
     for c in TEXT:
         L[c] = [_str(v) for v in L[c]]
-    bad = sorted({c for c in L["cls"] if level(c) is None}, key=str)
+    bad = sorted({str(c) for c, lv, st in zip(L["cls"], L["level"], L["status"]) if level(c) is None or split(c) != (lv, st)})
     if bad:
-        raise SystemExit(f"refusing: unknown follow-up classes {bad}")
-    for col, ok in (("fit", FITS), ("img", IMG), ("origin", ORIGINS)):
+        raise SystemExit(f"refusing: unknown classes, or classes that disagree with level and status {bad}")
+    for col, ok in (("fit", FITS), ("img", IMG), ("origin", ORIGINS), ("old_cls", OLD)):
         bad = sorted({v for v in L[col] if v is not None and v not in ok})
         if bad:
             raise SystemExit(f"refusing: unknown {col} values {bad} in list.parquet (CONTRACT.md)")
@@ -330,13 +343,8 @@ def salt_values(r: dict) -> dict:
 
 
 def fu_values(r: dict) -> dict:
-    return {"edp2_fu": r["cls"], "edp2_fu_lvl": level(r["cls"]), "edp2_fu_core": _bool(r.get("core")),
-            "edp2_fu_orig": r.get("origin"), "edp2_fu_nid": r.get("nid"), "edp2_fu_id": r["diaObjectId"],
-            "edp2_fu_fit": r.get("fit"), "edp2_fu_s": _num(r.get("S"), 2), "edp2_fu_ssp": _num(r.get("S_sp"), 2),
-            "edp2_fu_cc": r.get("cc_type"), "edp2_fu_img": r.get("img"), "edp2_fu_specz": _num(r.get("specz"), 5),
-            "edp2_fu_szpub": _bool(r.get("specz_public")), "edp2_fu_szsrc": r.get("specz_src"), "edp2_fu_sztier": r.get("specz_tier"),
-            "edp2_fu_zalt": _num(r.get("z_alt"), 4), "edp2_fu_flags": r.get("flags"), "edp2_fu_recheck": r.get("recheck"),
-            "edp2_fu_note": r.get("note"), "edp2_fu_snr": _num(r.get("snr_max"), 1), "edp2_fu_sptype": r.get("spec_type")}
+    get = {str: _str, bool: _bool}
+    return {c: (get[k](r.get(src)) if k in get else _num(r.get(src), k)) for c, (src, k) in FU_FROM.items()}
 
 
 def apply_rows(F: dict, frame: pd.DataFrame) -> int:
@@ -485,20 +493,22 @@ def meta(F: dict) -> dict:
     L, m = F["L"], F["meta"]
     cls = sorted(set(L["cls"]), key=class_key)
     lvl = L["cls"].map(level)
-    core = L["core"].fillna(False).astype(bool) if "core" in L else pd.Series(False, index=L.index)
+    hub = L["hubble"].eq(True).fillna(False).astype(bool)
+    in_s = lvl.isin(SAMPLES)
     pub = L["specz_public"]
-    return {"source": "December 2026 follow-up of the DP2 SALT candidates with the full DP2 release",
+    return {"source": "Type Ia supernova samples from the whole Rubin DP2 release (December 2026)",
             "date": m.get("date"), "n": int(len(L)),
             "levels": LEVELS, "classes": cls,
             "by_cls": {k: int((L["cls"] == k).sum()) for k in cls},
             "by_level": {k: int((lvl == k).sum()) for k in LEVELS},
             "by_origin": _counts(L["origin"], ORIGINS), "by_fit": _counts(L["fit"], FITS),
             "by_img": _counts(L["img"], IMG),
-            "n_core": int(core.sum()), "n_core_p1": int((core & (lvl == "P1")).sum()),
+            "n_samples": int(in_s.sum()), "by_status": _counts(L["status"][in_s], STATUS), "n_hubble": int(hub.sum()),
+            "n_hubble_public": int((hub & (pub == True)).sum()), "by_old": _counts(L["old_cls"], OLD),   # noqa: E712
             "n_new": int((~L["in_sept"]).sum()), "n_specz": int(L["specz"].notna().sum()),
             "n_specz_public": int((pub == True).sum()), "n_specz_private": int((pub == False).sum()),   # noqa: E712
-            "n_specz_p1": int((L["specz"].notna() & (lvl == "P1")).sum()),
-            "n_fixed_private": int(((pub == False) & (L["fit"] == "v11_specz")).sum()),               # noqa: E712
+            "n_specz_samples": int((L["specz"].notna() & in_s).sum()), "n_zalt": int((L["z_alt"].notna() & in_s).sum()),
+            "n_fixed_private": int(((pub == False) & (L["fit"] == "specz")).sum()),               # noqa: E712
             "n_sptype": int(L["spec_type"].notna().sum()), "sptype_src": m["sptype_src"],
             "n_on_tns": int(L["on_tns"].sum()), "n_new_tns": int((L["on_tns"] & ~L["in_sept"]).sum()),
             "gallery": F.get("gallery") or {},

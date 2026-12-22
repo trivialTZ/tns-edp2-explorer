@@ -10,8 +10,8 @@
  * becomes) public, with a short notice.
  *
  * The payload may add rows of its own ("extra": the DP2 SALT candidates with no TNS object here, build/dp2_salt.py,
- * and new events of their December follow-up, build/dp2_followup.py); their lightcurves are in data/edp2/xNNN.js
- * (catalogue shard K.XSHARD_BASE + NNN). "followup" carries the follow-up counts (meta.followup).
+ * and further events of the DP2 sample list, build/dp2_followup.py); their lightcurves are in data/edp2/xNNN.js
+ * (catalogue shard K.XSHARD_BASE + NNN). "followup" carries the sample counts (meta.followup).
  *
  * X.team: ready (Promise of the decrypted catalogue payload, or null), apply(catalog, payload),
  * shard(n), mergeShard(pub, enc), initUi(), openDialog(), unlocked.

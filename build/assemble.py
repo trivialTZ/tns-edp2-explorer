@@ -301,7 +301,7 @@ def edp2_layer(cat: pd.DataFrame, host_split=None) -> tuple[dict, dict[int, dict
     sources = [s for s in C.PRIVATE_SOURCES if s in set(ph["source"])]
     add_source_columns(e, ph, sources)
     salt = D.load() if D.available() else None       # team-only list: DP2 SALT-pass candidates
-    fu = load_followup(salt, cat)                     # team-only: their December follow-up (build/dp2_followup.py)
+    fu = load_followup(salt, cat)                     # team-only: the DP2 sample list (build/dp2_followup.py)
     if salt is not None:
         t = D.tns_columns(salt, e["name"])
         for c in D.SALT_COLS:
@@ -362,7 +362,7 @@ def xcols(fu: dict | None) -> list[str]:
 
 
 def load_followup(salt: dict | None, cat: pd.DataFrame) -> dict | None:
-    """The December follow-up list (build/dp2_followup.py), or None: then the build is exactly as without it."""
+    """The DP2 sample list (build/dp2_followup.py), or None: then the build is exactly as without it."""
     ok, why = FU.status()
     if not ok:
         if FU.DIR.exists():

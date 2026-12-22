@@ -328,9 +328,9 @@ catalog  {"v":1,
           "extra":{"cols":["name","prefix","ra","dec","disc_mjd","region","shard","edp2_id",...],
                    "rows":[[...], ...]},          // optional: rows with no public row (DP2 SALT list below)
           "salt":{n, tiers, nested, in_catalogue, dp2_only, tns_outside, new_fits, mi621, hosts, xshard_base},
-          "followup":{n, levels, classes, by_cls, by_level, by_origin, by_fit, by_img, n_core, n_core_p1, n_new,
-                      n_specz, n_specz_public, n_specz_private, n_specz_p1, n_fixed_private, n_on_tns, n_new_tns,
-                      n_new_rows, n_with_fit, gallery, n_sptype, sptype_src, s_pass, s_sp_pass, source, date}}   // optional: follow-up list below
+          "followup":{n, levels, classes, by_cls, by_level, n_samples, by_status, n_hubble, n_hubble_public, by_old, by_origin, by_fit,
+                      by_img, n_new, n_specz, n_specz_public, n_specz_private, n_specz_samples, n_zalt, n_fixed_private, n_on_tns, n_new_tns,
+                      n_new_rows, n_with_fit, gallery, n_sptype, sptype_src, s_pass, s_sp_pass, source, date}}   // optional: sample list below
 lc-NNN   {"2025abc": {"edp2_dia": LC, "edp2_fp": LC}, ...,  // LC as in section 2; {} if none
           "_hosts": {"2025xyz": "data:image/webp;base64,..."},   // optional: figures of encrypted-only host rows
           "_stamps": {"2025abc": "data:image/webp;base64,..."}}  // optional: DP2 deep-coadd stamps (edp2_stamp)
@@ -361,11 +361,12 @@ DP2-derived, so it exists only in this encrypted layer and in the private build.
 - Hosts: the DP2 run of the host pipeline (`HOSTS_DP2`), for rows the TNS run does not cover;
   the SALT z is never used to choose a host.
 
-### DP2 follow-up list (team only)
+### DP2 supernova samples (team only)
 
-`build/dp2_followup.py` adds the December 2026 follow-up of those candidates with the full DP2 release
-(the export in `PRIVATE/dp2_followup/`, written to its `CONTRACT.md`; another directory can be named with
-`TNSX_FOLLOWUP_DIR`). The classes are priorities for spectroscopic follow-up, not classifications. The
+`build/dp2_followup.py` adds the Type Ia supernova samples from the whole DP2 release
+(the export in `PRIVATE/dp2_samples_v5/`, written to its `CONTRACT.md`; another directory can be named with
+`TNSX_FOLLOWUP_DIR`). Since 2026-12-22 this is the sample list, version 5; it replaced the follow-up priorities of
+2026-12-18 (classes P1a to Nhold, kept in `edp2_fu_old`). The samples are not classifications. The
 layer is used only when the five files (`list`, `lc`, `model`, `overlap` parquet, `meta.json`) are there
 and the export's `README.md` reports a passed audit; otherwise the build is exactly as without it. It
 refuses untranslated text, `diaObjectId`s that are not 15-20-digit strings, unknown classes, origins or
@@ -375,22 +376,23 @@ whose counts disagree with the list.
 - Placement: an event of the September list keeps that candidate's row. A new event goes on the TNS row
   `overlap.parquet` names when no other candidate holds it, else on a new `extra` row (`prefix` `DP2`,
   ordered by diaObjectId after the September rows, in the same `xNNN` scheme; earlier shards keep their
-  rows). Rows of the September list that are not on the follow-up list are unchanged.
-- Columns (all rows of the list; null elsewhere): `edp2_fu` (class: P1a, P1b, P1u, NP1b, P2, NP2, P3,
-  NP3, P4, NP4, hold, Nhold; N = not in the September list), `edp2_fu_lvl` (P1 P2 P3 P4 hold),
-  `edp2_fu_core` (P1 and gold in the v11 refit), `edp2_fu_orig` (list, extended, upgraded, research,
-  deep, photoz, known_z, private_z), `edp2_fu_nid` (N###, D###, E###, F###), `edp2_fu_id` (diaObjectId),
-  `edp2_fu_fit` (where the SALT numbers come from: `v10`, `v11`, `v11_specz` = redshift fixed at the
-  spectroscopic z, `v11_photoz` = host photo-z prior; null = no fit), `edp2_fu_s` / `edp2_fu_ssp` (typing
-  score at free z, passes above 2.79; at the spectroscopic z, passes above 6.38), `edp2_fu_cc` (best
-  core-collapse alternative), `edp2_fu_img` (clean, nuclear, inconclusive), `edp2_fu_specz`,
+  rows). Rows of the September list that are not on the sample list are unchanged.
+- Columns (all rows of the list; null elsewhere): `edp2_fu` (class = `level-status` for gold, gold_R and wide, else
+  the level: `gold-ok` ... `wide-hold`, `supplement`, `unselected`), `edp2_fu_lvl`, `edp2_fu_st` (ok, look, hold),
+  `edp2_fu_hub` (Hubble set: gold, not on hold, spectroscopic host redshift), `edp2_fu_old` (class on the December 18 list),
+  `edp2_fu_orig` (list, extended, upgraded, research, deep, photoz, known_z, private_z, uniform), `edp2_fu_nid`,
+  `edp2_fu_id` (diaObjectId), `edp2_fu_fit` (`free`, or `specz` = redshift fixed at the spectroscopic z; null = no fit),
+  `edp2_fu_zfree` (redshift of the free fit), `edp2_fu_zalt` (another redshift that fits about as well or better),
+  `edp2_fu_s` / `edp2_fu_ssp` (typing score at free z, passes above 2.79; at the spectroscopic z, passes above 6.38),
+  `edp2_fu_cc` (best core-collapse alternative), `edp2_fu_img` (clean, nuclear, inconclusive), `edp2_fu_specz`,
   `edp2_fu_szpub` (true = published catalogue or TNS; false = not public), `edp2_fu_szsrc` (source label;
-  every non-public label ends "(not public)"), `edp2_fu_sztier` (S1, S2, SN), `edp2_fu_zalt` (second
-  possible redshift), `edp2_fu_flags` (`;`-joined soft flags), `edp2_fu_recheck`, `edp2_fu_note`,
-  `edp2_fu_snr` (highest S/N), `edp2_fu_sptype` (type read from a non-public spectrum of the SN: `Ia (secure)`,
-  `Ia (probable)`, `Ib/c (probable)`; shown as "type from a spectrum" with the source label `followup.sptype_src`,
-  which comes from the export's `meta.json` (default "spectrum (not public)"); it does not change the class; null
-  when the export has no `spec_type` column).
+  every non-public label ends "(not public)"), `edp2_fu_sztier` (S1, S2, SN), `edp2_fu_pz`, `_pzlo`, `_pzhi`, `_pzsrc` (host
+  photo-z, 68% range, source), `edp2_fu_pre` (days with signal before peak: 0, 1, 2+), `edp2_fu_fail` (first gold rule not
+  met), `edp2_fu_why` (reasons of the status), `edp2_fu_note`, `edp2_fu_nochk` (checks not made), `edp2_fu_recheck` and
+  `edp2_fu_flags` (failed check and minor flags of the December 18 list), `edp2_fu_snr` (highest S/N near peak),
+  `edp2_fu_sptype` (type read from a non-public spectrum of the SN: `Ia (secure)`, `Ia (probable)`, `Ib/c (probable)`; shown
+  as "type from a spectrum" with the source label `followup.sptype_src`, which comes from the export's `meta.json`,
+  default "spectrum (not public)").
 - For list rows the SALT columns `edp2_salt_{z,zerr,t0,t0err,x1,x1err,c,cerr,x0,rchi2,dof,nights,nsig5,
   dmu,iac,mwebv}` hold the list's fit (all null when `edp2_fu_fit` is null); `edp2_salt` stays the
   September tier (null for new events), `edp2_salt_alt` is null.
@@ -407,10 +409,10 @@ whose counts disagree with the list.
   label and "not public, do not redistribute". `docs/app.js` `K.FU_PRIVATE_Z_IN_TABLES` (one constant;
   `true`, the owner's choice of 2026-12-18) decides tables: when false, Explore columns, the SALT-z filter and histogram, redshift
   sorting and the CSV export show "on page" for a non-public `edp2_fu_specz` and for the SALT z of a fit
-  fixed at one (`edp2_fu_fit` = `v11_specz`), and leave those rows out of the histogram; when true they
+  fixed at one (`edp2_fu_fit` = `specz`), and leave those rows out of the histogram; when true they
   appear like any other value.
-- URL parameters (Explore): `fu=<class>` (repeatable; `fu=__none__` = not on the list), `fucore=1|0`,
-  `fuorig=<origin>`, `fus=<lo>..<hi>` (typing score), `sort=edp2_fu` (P1a first) and `sort=edp2_fu_s`.
+- URL parameters (Explore): `fu=<class>` (repeatable; `fu=__none__` = not on the list), `fuhub=1|0`,
+  `fuold=<December 18 class|new>`, `fuorig=<origin>`, `fus=<lo>..<hi>` (typing score), `sort=edp2_fu` (gold first) and `sort=edp2_fu_s`.
 
 The site merges the encrypted `hosts` rows into the host columns by name. Rows
 that only the encrypted table has are marked "team access" on their cards.
