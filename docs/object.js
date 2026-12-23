@@ -650,13 +650,15 @@
     return sorted[lo] + (sorted[hi] - sorted[lo]) * (pos - lo);
   }
   // y range from detections + forced points (robust to a few wild values); limits stretch it
-  // in magnitude space and are counted when they sit far above the flux range.
+  // in magnitude space and are counted when they sit far above the flux range. In flux, a point with an error above half
+  // the height of the model does not set the range (as on the cards); it is counted when it ends up outside.
   function yRange(shown, mode, model) {
-    var lo = [], hi = [], lims = [];
+    var lo = [], hi = [], lims = [], wide = [], top = mode !== 'mag' && model && model.length ? Math.max.apply(null, model) - Math.min.apply(null, model) : 0;
     shown.forEach(function (s) {
       if (s.lim) { lims.push(s.y); return; }
       var e = s.ey || 0;
       if (mode === 'mag') e = Math.min(e, 0.6);
+      if (top > 0 && e > 0.5 * top) { wide.push(s.y); return; }
       lo.push(s.y - e); hi.push(s.y + e);
     });
     var a, b, nAbove = 0;
@@ -672,11 +674,13 @@
     } else if (lims.length) {
       a = Math.min.apply(null, lims); b = Math.max.apply(null, lims);
       if (mode !== 'mag') a = 0;
-    } else return null;
+    } else if (wide.length) { a = 0; b = 0; } else return null;
     (model || []).forEach(function (v) { a = Math.min(a, v); b = Math.max(b, v); });      // the model is never cut off
     var pad = (b - a) * 0.07 || (mode === 'mag' ? 0.5 : Math.abs(b) * 0.2 || 1);
-    return { range: mode === 'mag' ? [b + pad, a - pad] : [a - pad, b + pad], nAbove: nAbove };
+    return { range: mode === 'mag' ? [b + pad, a - pad] : [a - pad, b + pad], nAbove: nAbove,
+      nOut: wide.filter(function (v) { return v < a - pad || v > b + pad; }).length };
   }
+  X.yRange = yRange;
 
   function updatePlot() {
     var el = document.getElementById('lc-plot');
@@ -793,7 +797,7 @@
       toImageButtonOptions: { filename: 'lc_' + (V(O.i, 'prefix') || '') + O.name, scale: 2 } };
     if (!O.pts.length && !traces.length) {
       plotMessage('No photometry for this transient from any source in this build.' + (S.visitsState === 'loading' ? '' : ''));
-      renderFoot(near, 0);
+      renderFoot(near, 0, 0);
       return;
     }
     if (el.querySelector('.lc-msg')) el.innerHTML = '';
@@ -809,7 +813,7 @@
       el.on('plotly_unhover', function () { U.hover.hide(); });
       el.on('plotly_relayout', function () { U.hover.hide(); });
     }
-    renderFoot(near, yr ? yr.nAbove : 0);
+    renderFoot(near, yr ? yr.nAbove : 0, yr ? yr.nOut : 0);
     var d = $('#pts'); if (d && d.open) renderPointsTable();
   }
 
@@ -836,13 +840,14 @@
       '<div class="hc-r">MJD ' + v.mjd.toFixed(4) + ' <span class="hc-m">· ' + esc(U.isoDateTime(v.mjd)) + '</span></div>' +
       '<div class="hc-m">Visit centre ' + v.sep.toFixed(2) + '° away · coverage not guaranteed</div>';
   }
-  function renderFoot(near, nAbove) {
+  function renderFoot(near, nAbove, nOut) {
     var el = $('#lc-foot');
     if (!el || !O) return;
     var left = [];
     if (!O.pts.length) left.push('No photometry for this transient from any source in this build');
     else left.push(U.fint(O.shown.length) + ' of ' + U.fint(O.pts.length) + ' points shown');
     if (nAbove) left.push(nAbove + ' upper limit' + (nAbove > 1 ? 's' : '') + ' above the flux range (zoom out or use magnitudes)');
+    if (nOut) left.push(U.plural(nOut, 'very uncertain point') + ' outside the flux range (zoom out)');
     if (LC.y === 'mag') left.push('magnitudes for flux > 0 only' + (O.nLowSN ? ' (' + U.fint(O.nLowSN) + ' forced points with S/N < 3 hidden)' : ''));
     if (LC.merge) left.push('lines join all sources per band');
     if (O.nClip) left.push('× ' + U.plural(O.nClip, 'nightly point') + ' the SALT fit clipped (not used)');

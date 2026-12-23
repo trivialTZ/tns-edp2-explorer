@@ -102,6 +102,13 @@ assert(F.byId.futides.values.map(v => v.label).join().includes('Tier B · bright
 assert.strictEqual(F.byId.sz.get(4), PRIV_Z);
 
 // ---- object page: values always shown, with the hint
+{ // flux range: one very uncertain point far away must not squeeze the light curve, and it is counted; without a model nothing changes
+  const p = [{ y: 100, ey: 10 }, { y: 900, ey: 20 }, { y: -9000, ey: 4000 }], m = [0, 1000], r = X.yRange(p, 'flux', m);
+  assert(r.range[0] > -200 && r.range[1] < 1200 && r.nOut === 1, 'range by the model and the good points: ' + r.range + ' ' + r.nOut);
+  assert(X.yRange(p, 'flux', []).range[0] < -13000 && X.yRange(p, 'flux', []).nOut === 0, 'no model: every point counts');
+  assert.strictEqual(X.yRange([{ y: 500, ey: 900 }], 'flux', m).nOut, 0, 'uncertain, but inside'); assert(X.yRange([{ y: 5000, ey: 900 }], 'flux', m).range[1] < 1200, 'only uncertain points: the model sets the range');
+  assert(X.yRange([{ y: 21, ey: 0.2 }, { y: 24, ey: 9 }], 'mag', [20]).range[0] > 24, 'magnitudes as before');
+}
 let card = X.objectCards.fu(4);
 assert(card.includes('0.3123') && card.includes(PRIV_SRC + ' · ' + MARK), 'a redshift is shown with the text on its use');
 assert(card.includes('Typing score at the spectroscopic z') && card.includes('far from the chosen host') && card.includes('two fits disagree') && card.includes('Another redshift that fits') && card.includes('Redshift from the light curve alone') && card.includes('0.338') && card.includes('0.31 – 0.42') && card.includes('First gold rule not met'));
