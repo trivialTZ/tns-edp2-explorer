@@ -156,6 +156,20 @@ class Placement(FollowupBase):
         self.assertNotIn(ID["nofit"], F["lcs"])
         self.assertEqual(F["first"][ID["sept_tns"]], 60790.0)
 
+    def test_first_detection(self):
+        L = pd.DataFrame([{"diaObjectId": k, "fit": f, "t0": 60800.0, "z": 0.5} for k, f in (("a", "free"), ("b", "free"), ("c", None), ("d", "free"))])
+        p = [("a", 60700, 900, True), ("a", 60771, 400, True), ("a", 60775, 900, False), ("a", 60780, -900, True), ("a", 60785, 500, True), ("a", 60790, 900, True),
+             ("b", 60769.9, 900, True), ("b", 60770.1, 900, True), ("c", 60700, 900, True), ("d", 60690, 100, True), ("d", 60700, 900, True)]
+        lc = pd.DataFrame([{"diaObjectId": i, "mjd": float(t), "flux": float(f), "flux_err": 100.0, "used": u} for i, t, f, u in p])
+        # a: not the lone early point, not one below 5 sigma, not one the fit clipped, not a negative one; b: the limit is 20 days at rest; c: no fit, every night counts; d: nothing in the window
+        self.assertEqual(FU._first_nights(lc, L), {"a": 60785.0, "b": 60770.1, "c": 60700.0, "d": 60700.0})
+
+    def test_first_detection_reaches_the_september_rows(self):
+        F = self.load()
+        f = pd.DataFrame({"name": [ID["sept_dp2"], "2025took", "771000000000009999"], "prefix": ["DP2", "SN", "DP2"], "disc_mjd": [60000.0, 60001.0, 60002.0]})
+        FU.apply_rows(F, f)
+        self.assertEqual(f["disc_mjd"].tolist(), [60790.0, 60001.0, 60002.0])       # the date of a TNS row and of a row off the list stay
+
 
 class Columns(FollowupBase):
     def frame(self, F, names):

@@ -254,6 +254,10 @@ assert(th.includes('Our template') && th.includes('2 visits before the supernova
   eq([md(60790), md(60805), md(60815), md(60900)], [0, 50, 75, 50]);
   eq([A.lc.fluxAt([[60805.2, 77]], md, 60805), A.lc.fluxAt([[60806, 77]], md, 60805)], [77, 50], 'the point of that night, else the model');
   assert(/verified in g, r only/.test(A.whyNone(0, 'i', 5)) && /no night before/.test(A.whyNone(1, 'i', 0)) && /one night before/.test(A.whyNone(1, 'i', 1)) && /No template of our own is shown/.test(A.whyNone(1, 'i', 3)) && /shown below/.test(A.whyNone(0, 'r', 5)));
+  eq([A.gapText([]), A.gapText(undefined)], ['', '']);
+  assert(/^A bright star 11″ north of the event is missing in the DP2 template/.test(A.gapText([[1.3, 10.6, 3]])) && /^Bright stars 13″ southeast and 10″ west of the event are missing/.test(A.gapText([[9.1, -9.7, 3.6], [-10, 0.5, 2]])), 'the gap in words: east is positive');
+  { const j = S.C.edp2_fu_hnote, old = S.rows[0][j]; S.rows[0][j] = 'the catalogue source next to the event is a star (Gaia proper motion)';
+    eq([/^The bright source beside the crosshair is a star/.test(A.starText(0, 0.86)), A.starText(0, 0.5), A.starText(0), A.starText(1, 0.9)], [true, '', '', '']); S.rows[0][j] = old; }
 }
 // ---- one sample only, without events on hold: the texts follow
 {

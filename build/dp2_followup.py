@@ -64,6 +64,7 @@ IMG = ["clean", "nuclear", "inconclusive", "artifact"]
 S_PASS, S_SP_PASS = 2.79, 6.38      # typing-score thresholds: free z (fixed on simulations); at the spectroscopic z
 GALLERY_KEY = "_gallery"            # reserved key of a gallery shard (docs/team.js, docs/samples.js)
 GALLERY_SIZE, GALLERY_DT, GALLERY_PAD = 150, 2, 15      # events per shard; model step and margin around the model [d]
+FIRST_SNR, FIRST_FROM = 5, 20            # first detection of a list event: nightly S/N, rest-frame days before the peak from which nights count
 NOT_USED = "not used by the fit (outlier clip)"      # note of a nightly point the fit clipped (docs/object.js)
 SOURCE_DESC = ("Rubin DP2 ForcedSourceOnDiaObject difference flux, usable points (seven quality flags clear) combined "
                "per band and night by inverse variance: the points the SALT3 fit took as input. For rows of the "
@@ -357,13 +358,25 @@ def load(salt: dict, names, d: Path | None = None, group: bool = False) -> dict:
     lcs = {k: _night_lc(g) for k, g in lc.groupby("diaObjectId", sort=False)}
     models = {k: D._model(g.sort_values(["band", "mjd"], kind="mergesort")) for k, g in model.groupby("diaObjectId", sort=False)}
     nights = {k: (int(len(g)), float(g["mjd"].min()), float(g["mjd"].max())) for k, g in lc.groupby("diaObjectId", sort=False)}
-    det = lc[lc["flux"] / lc["flux_err"] >= 5].groupby("diaObjectId")["mjd"].min()
-    first = {k: _num(det.get(k, g["mjd"].min()), 4) for k, g in lc.groupby("diaObjectId", sort=False)}
+    first = _first_nights(lc, L)
     F = {"L": L, "by_row": {r["row"]: r for r in L.to_dict("records")}, "tns": tns, "lcs": lcs, "models": models,
          "nights": nights, "first": first, "meta": meta, "ids": have | set(o.index), "lc_frame": lc, "model_frame": model,
          "group": group, "cols": GROUP_COLS if group else FU_COLS}
     check_meta(F)
     return F
+
+
+def _first_nights(lc: pd.DataFrame, L: pd.DataFrame) -> dict:
+    """{diaObjectId: MJD of the first detection}: the first nightly point with S/N >= FIRST_SNR that the fit uses, from FIRST_FROM rest-frame days
+    before the peak of the fit shown (all nights without a fit). A lone earlier point is a bad exposure or the galaxy, not the supernova."""
+    u = lc[lc["used"].fillna(True).astype(bool)] if "used" in lc else lc
+    u = u[u["flux"] / u["flux_err"] >= FIRST_SNR]
+    f = L.drop_duplicates("diaObjectId").set_index("diaObjectId")
+    has = f["fit"].notna() & f["t0"].notna() & f["z"].notna()
+    start = (f["t0"].astype(float) - FIRST_FROM * (1 + f["z"].astype(float))).where(has, -np.inf)
+    det = u[u["mjd"] >= u["diaObjectId"].map(start)].groupby("diaObjectId")["mjd"].min()
+    first = u.groupby("diaObjectId")["mjd"].min().combine_first(lc.groupby("diaObjectId")["mjd"].min())      # no such night: as for the rows off the list
+    return {k: _num(det.get(k, first[k]), 4) for k in lc["diaObjectId"].unique()}
 
 
 def _night_lc(g: pd.DataFrame) -> dict:
@@ -412,6 +425,8 @@ def apply_rows(F: dict, frame: pd.DataFrame) -> int:
                 frame.at[i, "edp2_salt_tns"], frame.at[i, "edp2_salt_tnssep"], frame.at[i, "edp2_salt_tnstype"] = r["tns_name"], None, r["tns_type"]
         for k, v in {**salt_values(r), **{c: v for c, v in fu_values(r).items() if c in F["cols"]}}.items():
             frame.at[i, k] = v
+        if "prefix" in frame and frame.at[i, "prefix"] == "DP2" and "disc_mjd" in frame:      # the September rows too: their date came from the September points
+            frame.at[i, "disc_mjd"] = F["first"].get(r["diaObjectId"], frame.at[i, "disc_mjd"])
         n = F["nights"].get(r["diaObjectId"])
         if n is not None and "n_edp2_night" in frame:
             frame.at[i, "n_edp2_night"], frame.at[i, "t0_edp2_night"], frame.at[i, "t1_edp2_night"] = n

@@ -199,6 +199,10 @@ class Animations(Group):
         FU.apply_rows(F, f)
         self.assertEqual(f[AN.COLUMN].tolist(), [0, None, 1, None])
         GL.restrict(payload(F), {}, x)                                          # the group layer accepts them
+        self.assertNotIn("g", o)
+        (a / "gaps.json").write_text(json.dumps({T.ID["sept_tns"]: [[1.27, 10.62, 3.04]], "771000000000008888": [[1, 2, 3]]}))
+        AN.add(F, FU.class_key, a)
+        self.assertEqual([x.get("g") for _, _, x in F["anim"]], [[[1.3, 10.6, 3.0]], None])
 
     def test_too_few_nights(self):
         with self.assertRaises(SystemExit):

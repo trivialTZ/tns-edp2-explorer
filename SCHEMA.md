@@ -348,7 +348,7 @@ DP2-derived, so it exists only in this encrypted layer and in the private build.
 - A candidate within 2" of a TNS object in the catalogue puts its values on that row (one
   candidate per row, the higher tier first). The others are `extra` rows: `name` = the DP2
   diaObjectId (a string), `prefix` = `DP2`, `disc_mjd` = the first nightly forced point with
-  S/N >= 5, `shard` = 10000 + k (docs/app.js `K.XSHARD_BASE`), lightcurves in `xNNN.js` (the
+  S/N >= 5 (list events with a fit: of the points the fit uses, from 20 rest-frame days before its peak on), `shard` = 10000 + k (docs/app.js `K.XSHARD_BASE`), lightcurves in `xNNN.js` (the
   private build writes `data/lc/xNNN.js` with `TNSX.onShard(10000 + NNN, ...)`).
 - Columns: `edp2_salt` (tightest tier: `strict`, `good`, `broad`), `edp2_salt_id` (the fitted
   diaObjectId), `edp2_salt_{z,zerr,t0,t0err,x1,x1err,c,cerr,x0,rchi2,dof}`, `edp2_salt_nsig5`

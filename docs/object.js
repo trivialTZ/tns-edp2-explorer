@@ -205,7 +205,7 @@
     h += coordsHtml(ra, dec);
     h += '<div class="coords rids"><span class="coord"><span class="lbl">' + esc(K.RID_LABEL.dp2) + '</span><span class="mono">' + esc(id) + '</span>' + copyBtn(id, K.RID_LABEL.dp2 + ' ' + id) + '</span></div>';
     h += '<p class="private-label">' + U.icon('lock', 2).replace('<svg', '<svg width="12" height="12"') + 'Rubin DP2 · proprietary · team only</p><dl class="facts private-facts">';
-    h += fact('First DP2 detection', esc(U.niceDate(disc)), 'MJD ' + U.fx(disc, 3) + ' · first nightly forced point with S/N ≥ 5');
+    h += fact('First DP2 detection', esc(U.niceDate(disc)), 'MJD ' + U.fx(disc, 3) + ' · first nightly forced point with S/N ≥ 5' + (X.fuClass(i) && V(i, 'edp2_fu_fit') ? ', from 20 rest-frame days before the peak on' : ''));
     var tn = V(i, 'edp2_salt_tns'), tb = String(tn || '').replace(/^(SN|AT)\s*/, ''), here = tn && S.byName.has(tb) && S.byName.get(tb) !== i;
     var tsub = [];
     if (tn && U.isNum(V(i, 'edp2_salt_tnssep'))) tsub.push(U.fx(V(i, 'edp2_salt_tnssep'), 2) + '″ away');

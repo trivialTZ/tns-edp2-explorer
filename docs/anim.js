@@ -1,8 +1,9 @@
 /* TNS x EDP2 Explorer — the supernova as an animation of real DP2 nights (team access or the private build).
  *
  * build/dp2_anim.py puts one strip per sample event into shards of their own (followup.anim0 + column edp2_fu_anim, key K.ANIM_KEY):
- * {row: {im, b, t, n, w, o}}. im = squares of 120 px (0.2 arcsec, north up) side by side: the DP2 template of band b, one square per
- * night t [MJD], and with o = 1 our template without supernova light. All have the same grid, PSF width w and stretch. n = visits per night.
+ * {row: {im, b, t, n, w, o, h[, g]}}. im = squares of 120 px (0.2 arcsec, north up) side by side: the DP2 template of band b, one square per
+ * night t [MJD], and with o = 1 our template without supernova light. All have the same grid, PSF width w and stretch. n = visits per night. g = gaps of the
+ * DP2 template (a bright star that is missing there), [[arcsec east, arcsec north, radius], ...].
  * Phases come from the fit shown in this layer. The object page has the panel (template | animation | our template) with a small light
  * curve and a GIF download; the cards of the samples page play in their stamp while they are in view. X.anim.on() is the switch for all
  * of them; it starts off where the system asks for reduced motion. */
@@ -40,7 +41,7 @@
       if (!o) return null;
       return new Promise(function (res, rej) {
         var im = new Image();
-        im.onload = function () { res({ b: o.b, t: o.t, n: o.n, w: o.w, o: o.o, im: im }); };
+        im.onload = function () { res({ b: o.b, t: o.t, n: o.n, w: o.w, o: o.o, g: o.g || [], h: o.h, im: im }); };
         im.onerror = function () { rej(new Error('animation image')); };
         im.src = o.im;
       });
@@ -49,6 +50,27 @@
   A.day = function (i, t) { return (t - V(i, 'edp2_salt_t0')) / (1 + V(i, 'edp2_salt_z')); };      // rest-frame days from peak of the shown fit
   function dayText(d) { return 'day ' + (Math.round(d) > 0 ? '+' : Math.round(d) < 0 ? '−' : '') + Math.abs(Math.round(d)); }
   function draw(ctx, im, k, s) { ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high'; ctx.drawImage(im, k * PX, 0, PX, PX, 0, 0, s, s); }
+  // a dashed ring around each gap of the DP2 template (a = the animation, s = side of the square [px], its corner at x, y)
+  function rings(ctx, a, x, y, s) {
+    ctx.save(); ctx.beginPath(); ctx.rect(x, y, s, s); ctx.clip(); ctx.strokeStyle = '#9fb4c0'; ctx.lineWidth = s / 240; ctx.setLineDash([s / 40, s / 60]);
+    a.g.forEach(function (g) { ctx.beginPath(); ctx.arc(x + s / 2 - g[0] / 24 * s, y + s / 2 - g[1] / 24 * s, Math.max(1.5, g[2] + 0.4) / 24 * s, 0, 2 * Math.PI); ctx.stroke(); });
+    ctx.restore();
+  }
+  // the gap in words: which star of the nights is missing in the template
+  A.gapText = function (g) {
+    if (!g || !g.length) return '';
+    var w = g.map(function (q) {
+      var r = Math.hypot(q[0], q[1]), k = Math.round(Math.atan2(q[0], q[1]) / (Math.PI / 4) + 8) % 8;
+      return Math.round(r) + '″ ' + ['north', 'northeast', 'east', 'southeast', 'south', 'southwest', 'west', 'northwest'][k];
+    });
+    return (g.length > 1 ? 'Bright stars ' : 'A bright star ') + w.join(' and ') + ' of the event ' + (g.length > 1 ? 'are' : 'is') + ' missing in the DP2 template (dashed ring), not new: ' +
+      'DP2 left ' + (g.length > 1 ? 'their' : 'its') + ' pixels out of the template and filled them in.';
+  };
+  // the listed neighbour is a star: the bright source beside the crosshair is not the supernova
+  A.starText = function (i, h) {                       // h: share of steady light at the event
+    return h >= 0.7 && /next to the event is a star/.test(String(V(i, 'edp2_fu_hnote') || '')) ? 'The bright source beside the crosshair is a star and stays the same. The supernova is at the crosshair and much fainter, so it is hard to see here; ' +
+      'the light curve comes from the difference images.' : '';
+  };
   // flux [zero level removed] of band b at time t: the nightly point of that night, else the model
   function fluxAt(pts, model, t) {
     var best = null, d = 0.6;
@@ -144,10 +166,10 @@
           '<input type="range" id="anim-pos" min="0" max="' + (n - 1) + '" step="1" value="0" aria-label="Night"><span class="anim-read tabular" id="anim-read"></span>' + A.toggleHtml() +
           '<button type="button" class="btn btn-sm" id="anim-gif" title="Animation with the template and the light curve, for talks">' + U.icon('download', 1.9) + 'GIF</button></div>' :
           '<p class="host-note">No animation: fewer than four good nights in ' + b + '.</p>') +
-        (why ? '<p class="host-note">' + esc(why) + '</p>' : '') +
+        [A.starText(i, a.h), A.gapText(a.g), why].filter(Boolean).map(function (s) { return '<p class="host-note">' + esc(s) + '</p>'; }).join('') +
         '<p class="host-note muted">24″ · north up, east left · one stretch and one PSF width (' + U.fx(a.w, 1) + '″) for all images' + (n ? ' · only real nights, no frame in between is made up · days are rest-frame days from the peak of the fit on this page' : '') + '</p>';
       var put = function (id, k) { var c = document.getElementById(id); if (c) draw(c.getContext('2d'), a.im, k, 480); };
-      put('anim-c0', 0); put('anim-c2', n + 1);
+      put('anim-c0', 0); rings(document.getElementById('anim-c0').getContext('2d'), a, 0, 0, 480); put('anim-c2', n + 1);
       if (!n) return;
       var svg = document.getElementById('anim-lc'), g = lcGeom(L, 760, 130), ctx = document.getElementById('anim-c1').getContext('2d'), pos = document.getElementById('anim-pos');
       svg.setAttribute('viewBox', '0 0 760 130'); svg.innerHTML = lcMarkup(L, g);
@@ -200,6 +222,7 @@
       [[0, 'DP2 template, ' + a.b], [k + 1, dayText(A.day(i, a.t[k]))]].concat(a.o ? [[a.t.length + 1, 'Our template, ' + a.b]] : []).forEach(function (q, j) {
         var x = 8 + j * (P + 8), z = x + P / 2, y = 8 + P / 2;
         c.drawImage(a.im, q[0] * PX, 0, PX, PX, x, 8, P, P);
+        if (!j) rings(c, a, x, 8, P);
         c.strokeStyle = '#ff46a0'; c.lineWidth = 2; c.beginPath();
         [[-26, 0, -11, 0], [11, 0, 26, 0], [0, -26, 0, -11], [0, 11, 0, 26]].forEach(function (s) { c.moveTo(z + s[0], y + s[1]); c.lineTo(z + s[2], y + s[3]); }); c.stroke();
         c.font = '600 14px Inter, Helvetica, Arial, sans-serif'; c.fillStyle = '#000'; c.fillRect(x, 8 + P - 24, c.measureText(q[1]).width + 12, 24); c.fillStyle = '#fff'; c.fillText(q[1], x + 6, 8 + P - 7);
