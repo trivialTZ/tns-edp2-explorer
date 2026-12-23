@@ -183,24 +183,29 @@
             if (!seenLvl[l]) { seenLvl[l] = 1; v.head = K.FU_LEVEL_LABEL[l]; }
             return v;
           }).concat([{ v: '__none__', label: 'Not on the list' }]),
-          note: 'Type Ia supernova samples from the whole DP2 release, by light curve and typing; not classifications. ' +
-            'Click a sample’s name to tick all of it. ok: no check raised a flag; look: check it first; hold: evidence against a normal SN Ia, or a known star or quasar.' });
+          note: (X.oneSample() ? 'A Type Ia supernova sample' : 'Type Ia supernova samples') + ' from the whole DP2 release, by light curve and typing; not classifications. ' +
+            'Click a sample’s name to tick all of it. ok: no flag on the light curve, its redshift or its brightness; look: check it first' + (K.FU_STATUS.hold ? '; hold: evidence against a normal SN Ia, or a known star or quasar.' : '.') });
         var jhub = C.edp2_fu_hub;
         addCat({ id: 'fuhub', label: 'Hubble set', private: true, open: false,
           get: function (i) { return rows[i][jfu] ? (rows[i][jhub] === true ? '1' : '0') : '__none__'; },
           values: [{ v: '1', label: 'In the Hubble set' }, { v: '0', label: 'Not in it' }],
-          note: 'Gold, not on hold, and with a spectroscopic redshift of the host. The SALT3 fit is made at that redshift.' });
-        var jold = C.edp2_fu_old, olds = {};
-        for (i = 0; i < S.N; i++) if (rows[i][jold]) olds[rows[i][jold]] = 1;
-        addCat({ id: 'fuold', label: 'December 18 class', private: true, open: false, get: function (i) { return rows[i][jold] || (rows[i][jfu] ? 'new' : '__none__'); },
-          values: Object.keys(K.FU_OLD).filter(function (c) { return olds[c]; }).map(function (c) { return { v: c, label: c + ' · ' + K.FU_OLD[c] }; }).concat([{ v: 'new', label: 'Not on that list' }]),
+          note: K.FU_HUB.replace(/, with/, K.FU_STATUS.hold ? ', and with' : ', with') + '. The SALT3 fit is made at that redshift.' });
+        var jtm = C.edp2_fu_tmpl;
+        if (jtm !== undefined) addCat({ id: 'futmpl', label: 'Supernova-free template', private: true, open: false, get: function (i) { return rows[i][jtm] ? '1' : '0'; },
+          values: [{ v: '1', label: 'Built and verified' }, { v: '0', label: 'None' }],
+          note: 'Events with a template of our own from DP2 visits before the supernova, in at least one band. Built for a part of the events only; their pages show the images.' });
+        var jold = C.edp2_fu_old, olds = {};                       // this column and the next are not in every layer (build/group_layer.py)
+        for (i = 0; i < S.N; i++) if (jold !== undefined && rows[i][jold]) olds[rows[i][jold]] = 1;
+        if (jold !== undefined) addCat({ id: 'fuold', label: 'December 18 class', private: true, open: false, get: function (i) { return rows[i][jold] || (rows[i][jfu] ? 'new' : '__none__'); },
+          values: Object.keys(X.txt('old') || {}).filter(function (c) { return olds[c]; }).map(function (c) { return { v: c, label: c + ' · ' + X.txt('old')[c] }; }).concat([{ v: 'new', label: 'Not on that list' }]),
           note: 'Class on the follow-up list of December 18, which these samples replace.' });
-        var jor = C.edp2_fu_orig, orr = Object.keys(K.FU_ORIGIN);
-        var ors = {};
-        for (i = 0; i < S.N; i++) if (rows[i][jor]) ors[rows[i][jor]] = 1;
-        addCat({ id: 'fuorig', label: 'How it was found', private: true, open: false, get: function (i) { return rows[i][jor] || '__none__'; },
-          values: Object.keys(ors).sort(function (a, b) { return (orr.indexOf(a) < 0 ? 99 : orr.indexOf(a)) - (orr.indexOf(b) < 0 ? 99 : orr.indexOf(b)); })
-            .map(function (o) { return { v: o, label: K.FU_ORIGIN[o] || o }; }) });
+        var jor = C.edp2_fu_orig, ors = {};
+        for (i = 0; i < S.N; i++) if (jor !== undefined && rows[i][jor]) ors[rows[i][jor]] = (ors[rows[i][jor]] || 0) + 1;
+        if (jor !== undefined) addCat({ id: 'fuorig', label: 'How it was found', private: true, open: false, get: function (i) { return rows[i][jor] || '__none__'; },
+          values: Object.keys(ors).sort(function (a, b) { return ors[b] - ors[a]; }).map(function (o) { return { v: o, label: o }; }) });
+        var jti = C.edp2_fu_tides, tr = X.txt('tides') || {};
+        if (jti !== undefined && rows.some(function (r) { return r[jti]; })) addCat({ id: 'futides', label: 'TiDES addition', private: true, open: false, get: function (i) { return rows[i][jti] || (rows[i][jfu] ? '0' : '__none__'); },
+          values: Object.keys(tr).map(function (t) { return { v: t, label: 'Tier ' + t + ' · ' + tr[t] }; }).concat([{ v: '0', label: 'Not among the additions' }]), note: X.txt('tides_note') });
       }
       var jtc = C.edp2_tc;
       addCat({ id: 'etc', label: 'EDP2 time-consistent', private: true, open: false,
@@ -288,9 +293,8 @@
         note: 'TNS discovery − first positive EDP2 detection; > 0 means EDP2 saw it first.' });
       if (C.edp2_salt_z !== undefined) {
         var gsz = colGetter('edp2_salt_z');
-        addNum({ id: 'sz', label: 'SALT redshift', get: function (i) { return X.hideSaltZ(i) ? null : gsz(i); }, edges: linEdges(0, 1.0, 20), type: 'float', fmt: fmtNum(3), private: true, open: false,
-          note: 'Redshift of the SALT3 fit (DP2 candidates only).' + (C.edp2_fu_szpub !== undefined && !K.FU_PRIVATE_Z_IN_TABLES ?
-            ' Fits fixed at a redshift that is not public are left out here; their pages show it.' : '') });
+        addNum({ id: 'sz', label: 'SALT redshift', get: gsz, edges: linEdges(0, 1.0, 20), type: 'float', fmt: fmtNum(3), private: true, open: false,
+          note: 'Redshift of the SALT3 fit (DP2 candidates only).' });
         addNum({ id: 'sx1', label: 'SALT x1', get: colGetter('edp2_salt_x1'), edges: linEdges(-3, 3, 24), type: 'float', fmt: fmtNum(2), private: true, open: false });
         addNum({ id: 'sc', label: 'SALT colour c', get: colGetter('edp2_salt_c'), edges: linEdges(-0.3, 0.5, 16), type: 'float', fmt: fmtNum(2), private: true, open: false });
       }
@@ -545,13 +549,10 @@
     else if (key === '_npts') get = F.nTot;
     else if (key === 'z' && S.isPrivate && S.C.edp2_salt_z !== undefined) {   // DP2 candidates without a TNS redshift sort by their SALT z
       var jz = S.C.z, js2 = S.C.edp2_salt_z;
-      get = function (i) { var v = S.rows[i][jz]; return v == null || v === '' || (typeof v === 'number' && isNaN(v)) ? (X.hideSaltZ(i) ? null : S.rows[i][js2]) : v; };
+      get = function (i) { var v = S.rows[i][jz]; return v == null || v === '' || (typeof v === 'number' && isNaN(v)) ? S.rows[i][js2] : v; };
     } else if (key === 'edp2_fu') {                                            // DP2 sample in list order (gold first)
       var jf = S.C.edp2_fu;
       get = function (i) { return X.fuRank(S.rows[i][jf]); };
-    } else if (key === 'edp2_salt_z' || key === 'edp2_salt_zerr' || key === 'edp2_fu_specz') {   // K.FU_PRIVATE_Z_IN_TABLES
-      var jzz = S.C[key], hide = key === 'edp2_fu_specz' ? X.hideSpecz : X.hideSaltZ;
-      get = function (i) { return hide(i) ? null : S.rows[i][jzz]; };
     } else { var j = S.C[key]; get = function (i) { return S.rows[i][j]; }; }
     var jd = S.C.disc_mjd;
     var arr = idx.map(function (i) { return [get(i), i]; });

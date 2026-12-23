@@ -13,6 +13,9 @@
  * and further events of the DP2 sample list, build/dp2_followup.py); their lightcurves are in data/edp2/xNNN.js
  * (catalogue shard K.XSHARD_BASE + NNN). "followup" carries the sample counts (meta.followup).
  *
+ * There are two layers with a password each: data/edp2/ and, when meta.group_access is set, data/edp2g/, a reduced copy for
+ * a wider group (build/group_layer.py). The dialog tries the password on both; the stored key says which one it opens.
+ *
  * X.team: ready (Promise of the decrypted catalogue payload, or null), apply(catalog, payload),
  * shard(n), mergeShard(pub, enc), initUi(), openDialog(), unlocked.
  */
@@ -20,14 +23,16 @@
   'use strict';
   var X = window.TNSXApp, S = X.S, U = X.U, K = X.K;
   var T = X.team = { unlocked: false, ready: null };
-  var DIR = 'data/edp2/', STORE = 'tnsx-team-key', NOTICE = 'tnsx-team-notice';
-  var CHECK_TEXT = 'tnsx-edp2 key check v1', AAD_PREFIX = 'tnsx-edp2/v1/';   // build/crypto_layer.py
+  var STORE = 'tnsx-team-key', NOTICE = 'tnsx-team-notice';
+  var LAYERS = [{ id: 'edp2', dir: 'data/edp2/', aad: 'tnsx-edp2/v1/' }, { id: 'edp2g', dir: 'data/edp2g/', aad: 'tnsx-edp2g/v1/' }];   // build/crypto_layer.py
+  var CHECK_TEXT = 'tnsx-edp2 key check v1';
+  var L = LAYERS[0];                                                             // the layer in use
   var MIN_ITER = 600000, MAX_ITER = 10000000;
   var HOST_IMG_KEY = '_hosts';                                                   // build/hosts.py SHARD_IMG_KEY
   var STAMP_KEY = '_stamps';                                                     // build/stamps.py SHARD_KEY: DP2 deep-coadd stamps
   var subtle = window.crypto && window.crypto.subtle;                           // absent outside secure contexts
   var NO_CRYPTO = 'This browser cannot decrypt on this page: WebCrypto is only available over https or on localhost.';
-  var key = null, tag = '', keyinfo = null, kiPromise = null, blobs = {};
+  var key = null, tag = '', keyinfo = null, kiPromise = {}, blobs = {};
   var te = new TextEncoder();
 
   var TNSX = window.TNSX;
@@ -90,24 +95,24 @@
   }
 
   // ------------------------------------------------------------------ loading and crypto
-  function loadKeyInfo() {
-    if (!kiPromise) {
+  function loadKeyInfo(layer) {            // one at a time: TNSX.onKeyInfo does not say which layer it is
+    if (!kiPromise[layer.id]) {
       keyinfo = null;
-      kiPromise = U.loadScript(DIR + 'keyinfo.js?t=' + Date.now()).then(function () {
+      kiPromise[layer.id] = U.loadScript(layer.dir + 'keyinfo.js?t=' + Date.now()).then(function () {
         var k = keyinfo;
         if (!k || k.v !== 1 || k.kdf !== 'PBKDF2-SHA256' || !(k.iter >= MIN_ITER && k.iter <= MAX_ITER) ||
             typeof k.salt !== 'string' || !k.check || typeof k.check.iv !== 'string' || typeof k.check.ct !== 'string') {
-          throw new Error('data/edp2/keyinfo.js is not valid');
+          throw new Error(layer.dir + 'keyinfo.js is not valid');
         }
         return k;
       });
-      kiPromise.catch(function () { kiPromise = null; });
+      kiPromise[layer.id].catch(function () { delete kiPromise[layer.id]; });
     }
-    return kiPromise;
+    return kiPromise[layer.id];
   }
   function loadBlob(name, file) {
     delete blobs[name];
-    return U.loadScript(DIR + file).then(function () {
+    return U.loadScript(L.dir + file).then(function () {
       var b = blobs[name];
       delete blobs[name];
       if (!b || typeof b.iv !== 'string' || typeof b.ct !== 'string') throw new Error(file + ' is not an encrypted ' + name + ' blob');
@@ -123,13 +128,13 @@
     if (raw.length !== 32) return Promise.reject(new Error('the stored key has the wrong length'));
     return subtle.importKey('raw', raw, { name: 'AES-GCM' }, false, ['decrypt']);
   }
-  function decrypt(k, name, blob) {
-    return subtle.decrypt({ name: 'AES-GCM', iv: b64d(blob.iv), additionalData: te.encode(AAD_PREFIX + name), tagLength: 128 }, k, b64d(blob.ct))
+  function decrypt(k, name, blob, layer) {
+    return subtle.decrypt({ name: 'AES-GCM', iv: b64d(blob.iv), additionalData: te.encode((layer || L).aad + name), tagLength: 128 }, k, b64d(blob.ct))
       .then(function (buf) { return new TextDecoder('utf-8', { fatal: true }).decode(buf); });
   }
   function decryptJson(k, name, blob) { return decrypt(k, name, blob).then(function (t) { return JSON.parse(t); }); }
-  function verify(k, ki) {
-    return decrypt(k, 'check', ki.check).then(function (t) {
+  function verify(k, ki, layer) {
+    return decrypt(k, 'check', ki.check, layer).then(function (t) {
       if (t !== CHECK_TEXT) throw new Error('key check failed');
       return k;
     });
@@ -145,13 +150,14 @@
     var st = readStored();
     if (!st) return Promise.resolve(null);
     if (!subtle) { fail('this page cannot decrypt (WebCrypto needs https or localhost)'); return Promise.resolve(null); }
+    L = LAYERS.filter(function (x) { return x.id === st.layer; })[0] || LAYERS[0];
     var v = '?v=' + encodeURIComponent(st.salt.slice(0, 16));        // stable shard key
     // An incremental publication keeps the salt but changes the catalogue.
     var pCat = loadBlob('catalog', 'catalog.js' + v + '&t=' + Date.now());
     pCat.catch(function () { /* reported through the chain below */ });
-    return loadKeyInfo().then(function (ki) {
+    return loadKeyInfo(L).then(function (ki) {
       if (ki.salt !== st.salt) throw new Error('stale');
-      return importKey(b64d(st.key)).then(function (k) { return verify(k, ki); });
+      return importKey(b64d(st.key)).then(function (k) { return verify(k, ki, L); });
     }).then(function (k) {
       return pCat.then(function (blob) { return decryptJson(k, 'catalog', blob); }).then(function (p) {
         key = k;
@@ -219,10 +225,15 @@
       }
       d.meta.mode = 'private';
       d.meta.team = true;
+      if (L !== LAYERS[0]) d.meta.group = true;
       if (Array.isArray(p.notes)) d.meta.notes = p.notes;
       if (p.salt && typeof p.salt === 'object') d.meta.salt = p.salt;
       if (p.followup && typeof p.followup === 'object') d.meta.followup = p.followup;   // build/dp2_followup.py
       if (p.host_photoz) S.hostPhotozTeam = p.host_photoz;
+      if (d.meta.group && d.cols.indexOf('edp2_fu') >= 0) {              // sample events: the host of the list, and no row of the automatic search
+        var jf = d.cols.indexOf('edp2_fu'), jh = d.cols.map(function (c, j) { return /^host_/.test(c) ? j : -1; }).filter(function (j) { return j >= 0; }), nm = d.cols.indexOf('name');
+        d.rows.forEach(function (r) { if (r[jf] != null) { jh.forEach(function (j) { r[j] = null; }); S.hostTeam.delete(String(r[nm])); } });
+      }
       if (U.isNum(p.match_radius_arcsec)) d.meta.match_radius_arcsec = p.match_radius_arcsec;
       T.unlocked = true;
       return true;
@@ -244,6 +255,23 @@
         if (o === HOST_IMG_KEY || o === STAMP_KEY) {      // {name: data:image/webp;base64,...}
           Object.keys(s).forEach(function (n) {
             if (typeof s[n] !== 'string' || !/^data:image\/webp;base64,[A-Za-z0-9+/=]+$/.test(s[n])) throw new Error('unexpected ' + name + ' host figure');
+          });
+          return;
+        }
+        if (o === K.ANIM_KEY) {                              // animations (build/dp2_anim.py), {row: {im, b, t, n, w, o}}
+          Object.keys(s).forEach(function (n) {
+            var g = s[n];
+            if (!g || !/^data:image\/webp;base64,[A-Za-z0-9+/=]+$/.test(g.im) || !/^[ugrizy]$/.test(g.b) || !U.isNum(g.w) || !Array.isArray(g.t) || !Array.isArray(g.n) ||
+                g.t.length !== g.n.length || !g.t.every(U.isNum) || !g.n.every(U.isNum)) throw new Error('unexpected ' + name + ' animation');
+          });
+          return;
+        }
+        if (o === K.TMPL_KEY) {                              // supernova-free templates (build/dp2_extras.py), {row: {band: {im, n, w, f, e, s}}}
+          Object.keys(s).forEach(function (n) {
+            Object.keys(s[n]).forEach(function (b) {
+              var g = s[n][b];
+              if (!/^[ugrizy]$/.test(b) || !/^data:image\/webp;base64,[A-Za-z0-9+/=]+$/.test(g.im) || !['n', 'w', 'f', 'e', 's'].every(function (k) { return U.isNum(g[k]); })) throw new Error('unexpected ' + name + ' template');
+            });
           });
           return;
         }
@@ -282,26 +310,35 @@
 
   // ------------------------------------------------------------------ unlock with a password
   function userError(msg) { var e = new Error(msg); e.user = true; return e; }
+  // {layer, ki, raw key} when the password opens this layer, else null
+  function tryLayer(layer, password) {
+    return loadKeyInfo(layer).then(function (ki) {
+      return deriveBits(password, ki).then(function (raw) {
+        return importKey(raw).then(function (k) { return verify(k, ki, layer); }).then(function () { return { layer: layer, ki: ki, raw: raw }; }, function () { return null; });
+      });
+    });
+  }
   function unlock(password, remember) {
     if (!subtle) return Promise.reject(userError(NO_CRYPTO));
-    var ki;
-    return loadKeyInfo().catch(function () { throw userError('Team access is not available in this build.'); }).then(function (k) {
-      ki = k;
-      return deriveBits(password, ki);
-    }).then(function (raw) {
-      return importKey(raw).then(function (k) { return verify(k, ki); }).then(function () { return raw; },
-        function () { throw userError('That password did not unlock the data.'); });
-    }).then(function (raw) {
+    return loadKeyInfo(LAYERS[0]).catch(function () { throw userError('Team access is not available in this build.'); }).then(function () {
+      return tryLayer(LAYERS[0], password);
+    }).then(function (r) {
+      return r || !S.meta.group_access ? r : tryLayer(LAYERS[1], password);
+    }).then(function (r) {
+      if (!r) throw userError('That password did not unlock the data.');
       forget();
       try {
-        var box = remember ? window.localStorage : window.sessionStorage;
-        box.setItem(STORE, JSON.stringify({ v: 1, salt: ki.salt, key: b64e(raw) }));
+        var box = remember ? window.localStorage : window.sessionStorage, rec = { v: 1, salt: r.ki.salt, key: b64e(r.raw) };
+        if (r.layer !== LAYERS[0]) rec.layer = r.layer.id;
+        box.setItem(STORE, JSON.stringify(rec));
         if (!box.getItem(STORE)) throw new Error('not stored');
       } catch (e) {
         throw userError('This browser blocks site storage, so the key cannot be kept.');
       }
     });
   }
+
+  T.unlock = unlock;                               // for build/test_team_unlock.js
 
   // ------------------------------------------------------------------ top-bar button and dialog
   var dlg = null;
@@ -335,7 +372,7 @@
     function showErr(msg) { err.textContent = msg; err.hidden = !msg; input.classList.toggle('invalid', !!msg); }
     function disable(msg) { showErr(msg); input.disabled = true; go.disabled = true; remember.disabled = true; }
     if (!subtle) disable(NO_CRYPTO);
-    else loadKeyInfo().catch(function () { if (dlg) disable('Team access is not available in this build.'); });
+    else loadKeyInfo(LAYERS[0]).catch(function () { if (dlg) disable('Team access is not available in this build.'); });
     form.addEventListener('submit', function (e) {
       e.preventDefault();
       var pw = input.value.trim();

@@ -20,13 +20,14 @@
   // ------------------------------------------------------------------ the samples
   // all: every list row. A sample is a level (gold ... unselected), one class (gold-ok ...) or "hubble" (gold, not on hold, spectroscopic host z).
   function build() {
-    G.all = []; G.byLevel = {}; G.byClass = {}; G.hub = [];
+    G.all = []; G.byLevel = {}; G.byClass = {}; G.hub = []; G.tides = [];
     K.FU_LEVELS.forEach(function (l) { G.byLevel[l] = []; });
     for (var i = 0; i < S.N; i++) {
       var c = X.fuClass(i), l = X.fuLevel(c);
       if (!l) continue;
       G.all.push(i); G.byLevel[l].push(i); (G.byClass[c] = G.byClass[c] || []).push(i);
       if (V(i, 'edp2_fu_hub') === true) G.hub.push(i);
+      if (V(i, 'edp2_fu_tides')) G.tides.push(i);
     }
     G.levels = K.FU_LEVELS.filter(function (l) { return G.byLevel[l].length; });
     G.classes = {};
@@ -40,31 +41,34 @@
     if (G.byLevel[a] && G.byLevel[a].length) return { key: a, level: a, rows: G.byLevel[a], cls: null };
     if (G.byClass[a]) return { key: a, level: X.fuLevel(a), rows: G.byClass[a], cls: a };
     if (a === 'hubble' && G.hub.length) return { key: a, level: 'gold', rows: G.hub, cls: a };
+    if (a === 'tides' && G.tides.length) return { key: a, level: 'gold', rows: G.tides, cls: a };
     var l = G.levels[0];
     return { key: l, level: l, rows: G.byLevel[l], cls: null };
   }
-  function nameOf(s) { return s.cls === 'hubble' ? 'Gold · Hubble set' : s.cls ? X.fuName(s.cls) : K.FU_LEVEL_LABEL[s.level]; }
+  function nameOf(s) { return s.cls === 'hubble' ? 'Gold · Hubble set' : s.cls === 'tides' ? 'Gold · TiDES additions' : s.cls ? X.fuName(s.cls) : K.FU_LEVEL_LABEL[s.level]; }
   // the same rows as an Explore filter; `sort` keeps the gallery's order, so previous / next on the object page follow it
   function query(s, sort) {
     var p = new URLSearchParams();
     if (s.cls === 'hubble') p.append('fuhub', '1');
-    (s.cls && s.cls !== 'hubble' ? [s.cls] : G.classes[s.level]).forEach(function (c) { p.append('fu', c); });
+    if (s.cls === 'tides') Object.keys(X.txt('tides') || {}).forEach(function (t) { p.append('futides', t); });
+    (s.cls && s.cls !== 'hubble' && s.cls !== 'tides' ? [s.cls] : G.classes[s.level]).forEach(function (c) { p.append('fu', c); });
     if (sort) { p.append('sort', sort); p.append('dir', dirOf(sort) > 0 ? 'asc' : 'desc'); }
     return p.toString();
   }
   function dirOf(sort) { return sort === 'edp2_salt_z' ? 1 : X.F.naturalDir(sort); }
   function median(v) { var b = v.slice().sort(function (x, y) { return x - y; }), n = b.length; return n ? (n % 2 ? b[(n - 1) / 2] : (b[n / 2 - 1] + b[n / 2]) / 2) : null; }
   function nums(rows, get) { return rows.map(get).filter(U.isNum); }
-  function saltZ(i) { return X.hideSaltZ(i) ? null : V(i, 'edp2_salt_z'); }
+  function saltZ(i) { return V(i, 'edp2_salt_z'); }
 
   // ------------------------------------------------------------------ page
   function render() {
-    var root = document.getElementById('view-home'), m = S.meta.followup;
+    var root = document.getElementById('view-home'), m = S.meta.followup, one = X.oneSample();
     root.innerHTML = '<div class="wrap smp">' +
-      '<header class="smp-hero"><p class="eyebrow">Rubin DP2 · team only</p><h1>Type Ia supernova samples from Rubin DP2</h1>' +
-      '<p class="lede">' + U.fint(m.n_samples) + ' events in three samples from the whole DP2 release, all refitted the same way. ' +
-      'The samples rest on light curves, a typing score, an image check and catalogue checks. They are not classifications. <a href="#/about">How the samples are set</a>.</p></header>' +
-      '<nav class="smp-tabs" id="smp-tabs" aria-label="Samples">' + G.levels.map(tabHtml).join('') + '</nav>' +
+      '<header class="smp-hero"><p class="eyebrow">Rubin DP2 · team only</p><h1>' + (one ? 'A Type Ia supernova sample' : 'Type Ia supernova samples') + ' from Rubin DP2</h1>' +
+      '<p class="lede">' + U.fint(m.n_samples) + ' events in ' + (one ? 'one sample' : 'three samples') + ' from the whole DP2 release, all refitted the same way. ' +
+      (one ? 'The sample rests on light curves, a typing score, an image check and catalogue checks. It is not a classification. <a href="#/about">How the sample is set</a>.' :
+        'The samples rest on light curves, a typing score, an image check and catalogue checks. They are not classifications. <a href="#/about">How the samples are set</a>.') + '</p></header>' +
+      '<nav class="smp-tabs" id="smp-tabs" aria-label="Samples"' + (one ? ' hidden' : '') + '>' + G.levels.map(tabHtml).join('') + '</nav>' +
       '<section id="smp-panel" aria-live="off"></section>' + sky.html() + moreHtml() + '</div>';
     root.addEventListener('click', onClick);
     root.addEventListener('change', function (e) {
@@ -81,8 +85,12 @@
     var sa = S.meta.salt, h = '<section class="section" aria-labelledby="smp-more"><div class="section-head"><h2 id="smp-more">Where they come from</h2></div><div class="src-grid smp-more">';
     if (sa && sa.nested) {
       h += '<a class="card src-card" href="#/explore?salt=broad"><div class="top"><h3>September SALT candidates</h3></div><p>The first whole-DP2 search: every object with a good SALT3 fit, in nested fit-quality tiers. ' +
-        'Most are in none of the samples.</p><div class="nums"><div><b>' + U.fint(sa.nested.broad) + '</b><span>broad</span></div><div><b>' + U.fint(sa.nested.good) + '</b><span>good</span></div><div><b>' +
+        (X.oneSample() ? 'Most are not in the sample.' : 'Most are in none of the samples.') + '</p><div class="nums"><div><b>' + U.fint(sa.nested.broad) + '</b><span>broad</span></div><div><b>' + U.fint(sa.nested.good) + '</b><span>good</span></div><div><b>' +
         U.fint(sa.nested.strict) + '</b><span>strict</span></div></div><span class="go">Explore them' + U.icon('arrow', 2) + '</span></a>';
+    }
+    if (S.meta.followup.n_tmpl) {
+      h += '<a class="card src-card" href="#/explore?futmpl=1"><div class="top"><h3>Templates without supernova light</h3></div><p>For some events we built a template from DP2 visits before the supernova. Their pages show it beside the DP2 template, with the supernova light left in the latter.</p>' +
+        '<div class="nums"><div><b>' + U.fint(S.meta.followup.n_tmpl) + '</b><span>events</span></div></div><span class="go">List them' + U.icon('arrow', 2) + '</span></a>';
     }
     h += '<a class="card src-card" href="#/tns"><div class="top"><h3>TNS catalogue</h3></div><p>Transients reported to TNS inside the Rubin footprint, with ZTF, Rubin alert, TNS and DP2 light curves, brokers’ classifications and spectra.</p>' +
       '<div class="nums"><div><b>' + U.fint(S.nTns) + '</b><span>transients</span></div><div><b>' + U.fint(S.nTyped) + '</b><span>typed on TNS</span></div></div><span class="go">Open the TNS page' + U.icon('arrow', 2) + '</span></a>';
@@ -96,20 +104,25 @@
     };
     var chips = G.classes[l].length > 1 ? '<div class="tchips" role="group" aria-label="Part of ' + esc(lname) + '">' + chip(l, 'All ' + lname, all.length) +
       G.classes[l].map(function (c) { return chip(c, X.fuStatus(c), G.byClass[c].length, K.FU_STATUS[X.fuStatus(c)]); }).join('') +
-      (l === 'gold' && G.hub.length ? chip('hubble', 'Hubble set', G.hub.length, 'Gold, not on hold, with a spectroscopic redshift of the host') : '') + '</div>' : '';
-    var desc = s.cls === 'hubble' ? 'Gold events that are not on hold and have a spectroscopic redshift of the host; the SALT3 fit is made at that redshift. Some of these redshifts are not public.' : s.cls ? X.fuTip(s.cls) : K.FU_LEVEL_DESC[l];
+      (l === 'gold' && G.hub.length ? chip('hubble', 'Hubble set', G.hub.length, K.FU_HUB) : '') + (l === 'gold' && G.tides.length ? chip('tides', 'TiDES additions', G.tides.length, X.txt('tides_note')) : '') + '</div>' : '';
+    var desc = s.cls === 'tides' ? tidesDesc() : s.cls === 'hubble' ? 'Gold events that ' + (K.FU_STATUS.hold ? 'are not on hold and ' : '') + 'have a spectroscopic redshift of the host; the SALT3 fit is made at that redshift.' + (X.txt('hubble') ? ' ' + X.txt('hubble') : '') : s.cls ? X.fuTip(s.cls) : K.FU_LEVEL_DESC[l];
     $('#smp-panel').innerHTML = '<div class="section-head smp-head"><div><h2>' + esc(nameOf(s)) + '</h2><p>' + esc(desc || '') + '</p></div>' + chips + '</div>' +
       '<div class="smp-glance">' + factsHtml(s.rows) +
       '<figure class="card smp-fig"><figcaption>Redshift <span class="muted">of the SALT3 fit</span></figcaption><svg id="smp-z" role="img" aria-label="Histogram of SALT redshifts"></svg></figure>' +
       '<figure class="card smp-fig"><figcaption>Stretch x1 and colour c <span class="legend"><span class="li"><span class="dot" style="background:var(--dot-data)"></span>this sample</span>' +
-      '<span class="li"><span class="dot" style="background:var(--dot-none)"></span>rest of the list</span></span></figcaption><svg id="smp-xc" role="img" aria-label="Scatter plot of SALT stretch against colour"></svg></figure></div>' +
+      (G.all.length > s.rows.length ? '<span class="li"><span class="dot" style="background:var(--dot-none)"></span>rest of the list</span>' : '') + '</span></figcaption><svg id="smp-xc" role="img" aria-label="Scatter plot of SALT stretch against colour"></svg></figure></div>' +
       '<div class="smp-bar"><h3 id="smp-count"></h3><span class="smp-tools"><label class="sr-only" for="smp-sort">Order</label><select class="select" id="smp-sort">' +
       SORTS.filter(function (o) { return U.has(o[0]); }).map(function (o) { return '<option value="' + o[0] + '"' + (o[0] === G.sort ? ' selected' : '') + '>Order: ' + esc(o[1]) + '</option>'; }).join('') + '</select>' +
-      '<a class="btn" id="smp-table" href="#/explore?' + esc(query(s)) + '">' + U.icon('columns', 1.8) + 'Open as a table</a></span></div>' +
+      (U.has('edp2_fu_anim') ? X.anim.toggleHtml() : '') + '<a class="btn" id="smp-table" href="#/explore?' + esc(query(s)) + '">' + U.icon('columns', 1.8) + 'Open as a table</a></span></div>' +
       '<div class="smp-key"><span class="legend">' + BANDS.map(function (b) { return '<span class="li"><span class="dot" style="background:' + U.famColor(b) + '"></span>' + b + '</span>'; }).join('') + '</span>' +
-      '<span class="muted">Nightly DP2 forced flux minus the fitted baseline, with the SALT3 model. × was clipped by the fit. Points with errors above half the model peak are not drawn. Days count from peak.</span></div>' +
+      '<span class="muted">Nightly DP2 forced flux minus the fitted baseline, with the SALT3 model. × was clipped by the fit. Points with errors above half the model peak are not drawn. Days are rest-frame days from peak.</span></div>' +
       '<div class="smp-grid" id="smp-grid"></div><div class="pager smp-pager" id="smp-pager"></div>';
     drawZ(); drawXC(); renderGallery();
+  }
+  function tidesDesc() {
+    var t = X.txt('tides') || {}, n = {};
+    G.tides.forEach(function (i) { var k = V(i, 'edp2_fu_tides'); n[k] = (n[k] || 0) + 1; });
+    return X.txt('tides_note') + ' Tiers: ' + Object.keys(t).map(function (k) { return k + ' = ' + t[k] + ' (' + (n[k] || 0) + ')'; }).join('; ') + '.';
   }
   function factsHtml(rows) {
     var n = rows.length, cnt = function (f) { return rows.filter(f).length; };
@@ -117,7 +130,7 @@
     var typed = cnt(function (i) { return !!V(i, 'type'); }), spt = cnt(function (i) { return !!V(i, 'edp2_fu_sptype'); }), zm = median(nums(rows, saltZ)), snr = median(nums(rows, function (i) { return V(i, 'edp2_fu_snr'); }));
     var f = function (k, v) { return '<div><dt>' + esc(k) + '</dt><dd class="tabular">' + v + '</dd></div>'; };
     return '<div class="card smp-facts"><dl>' + f('Candidates', U.fint(n)) + f('Median redshift', U.isNum(zm) ? U.fx(zm, 2) : '—') + (U.isNum(snr) ? f('Median peak S/N', U.fx(snr, 0)) : '') +
-      f('With a spectroscopic z', U.fint(sz)) + f('On a TNS transient', U.fint(tns)) + f('Typed on TNS', U.fint(typed)) + (spt ? f('Typed, not public', U.fint(spt)) : '') + '</dl></div>';
+      f('With a spectroscopic z', U.fint(sz)) + f('On a TNS transient', U.fint(tns)) + f('Typed on TNS', U.fint(typed)) + (spt ? f(X.txt('typed') || 'Typed', U.fint(spt)) : '') + '</dl></div>';
   }
 
   // ------------------------------------------------------------------ the two small charts (one series each; grey is context)
@@ -186,14 +199,15 @@
   }
   // The sky card is the TNS page's, with two chips that follow the chosen sample
   function skyChips() {
-    var s = G.cur, on = {}, hub = s.cls === 'hubble', mine = s.cls && !hub ? [s.cls] : G.classes[s.level];
+    var s = G.cur, on = {}, hub = s.cls === 'hubble', td = s.cls === 'tides', mine = s.cls && !hub && !td ? [s.cls] : G.classes[s.level];
     s.rows.forEach(function (i) { on[i] = true; });
     var fu = function (cs) { return cs.map(function (c) { return ['fu', c]; }); };
     var every = [].concat.apply([], G.levels.map(function (l) { return G.classes[l]; }));
-    return [{ id: 'smp', label: 'This sample: ' + nameOf(s), priv: true, tip: 'The candidates chosen above', test: function (i) { return on[i] === true; },
-      p: (hub ? [['fuhub', '1']] : []).concat(fu(mine)) },
+    var chips = [{ id: 'smp', label: 'This sample: ' + nameOf(s), priv: true, tip: 'The candidates chosen above', test: function (i) { return on[i] === true; },
+      p: (hub ? [['fuhub', '1']] : td ? Object.keys(X.txt('tides') || {}).map(function (t) { return ['futides', t]; }) : []).concat(fu(mine)) },
     { id: 'smprest', label: 'Rest of the list', priv: true, tip: 'Events of the list outside this sample', test: function (i) { return !on[i] && !!X.fuLevel(X.fuClass(i)); },
-      p: hub ? [['fuhub', '0']].concat(fu(every)) : fu(every.filter(function (c) { return mine.indexOf(c) < 0; })) }];
+      p: hub || td ? [[hub ? 'fuhub' : 'futides', '0']].concat(fu(every)) : fu(every.filter(function (c) { return mine.indexOf(c) < 0; })) }];
+    return G.all.length > s.rows.length ? chips : chips.slice(0, 1);
   }
 
   // ------------------------------------------------------------------ gallery
@@ -201,6 +215,7 @@
     var s = G.cur, rows = G.rows = X.F.sortRows(s.rows, G.sort, dirOf(G.sort), null), n = rows.length, pages = Math.max(1, Math.ceil(n / PAGE));
     if (G.page >= pages) G.page = pages - 1;
     var a = G.page * PAGE, b = Math.min(n, a + PAGE);
+    X.anim.clear();
     $('#smp-count').textContent = U.plural(n, 'candidate') + (pages > 1 ? ', ' + (a + 1) + '–' + b + ' shown' : '');
     $('#smp-grid').innerHTML = rows.slice(a, b).map(cardHtml).join('');
     $('#smp-pager').innerHTML = pages < 2 ? '' : '<span>Page ' + (G.page + 1) + ' of ' + pages + '</span><span class="pg"><button type="button" class="btn" data-gpage="' + (G.page - 1) + '"' + (G.page ? '' : ' disabled') + '>' + U.icon('left', 2) + 'Previous</button>' +
@@ -208,11 +223,10 @@
     load(s.level).then(fill);
   }
   function zHtml(i) {
-    if (U.isNum(V(i, 'edp2_fu_specz')) && !X.hideSpecz(i)) {
-      var pv = X.fuZPrivate(i), src = V(i, 'edp2_fu_szsrc') || '';
-      return '<span title="' + esc('Spectroscopic redshift: ' + src + (pv ? '. Do not redistribute' : '')) + '">z <b>' + U.fx(V(i, 'edp2_fu_specz'), 4) + '</b> ' + (pv ? '<span class="zpriv">spec, not public</span>' : 'spec') + '</span>';
+    if (U.isNum(V(i, 'edp2_fu_specz'))) {
+      var mk = X.fuZMark(i), src = V(i, 'edp2_fu_szsrc') || '';
+      return '<span title="' + esc('Spectroscopic redshift: ' + src + (mk ? ' · ' + mk : '')) + '">z <b>' + U.fx(V(i, 'edp2_fu_specz'), 4) + '</b> ' + (mk ? '<span class="zpriv">spec, ' + esc(mk.split(',')[0]) + '</span>' : 'spec') + '</span>';
     }
-    if (X.hideSpecz(i) && X.hideSaltZ(i)) return '<span>z ' + X.Z_MARK + '</span>';
     return U.isNum(V(i, 'edp2_salt_z')) ? '<span title="Photometric redshift of the SALT3 fit">z ≈ <b>' + U.fx(V(i, 'edp2_salt_z'), 2) + '</b></span>' : '';
   }
   function cardHtml(i) {
@@ -223,7 +237,8 @@
       '<span class="ft">' + zHtml(i) + (U.isNum(sv) ? '<span title="Typing score: SN Ia versus core collapse, passes above ' + (S.meta.followup.s_pass || 2.79) + '">S <b>' + U.fx(sv, 1) + '</b></span>' : '') +
       (U.isNum(V(i, 'edp2_salt_x1')) ? '<span>x1 <b>' + U.signed(V(i, 'edp2_salt_x1'), 1) + '</b></span><span>c <b>' + U.signed(V(i, 'edp2_salt_c'), 2) + '</b></span>' : '') +
       (type ? '<span class="ty">' + esc(type) + ' <span class="muted">TNS</span></span>' : '') +
-      (spt ? '<span class="ty" title="' + esc('Type from a spectrum: ' + X.fuSptypeSrc() + ', do not redistribute') + '">' + esc(spt) + ' <span class="zpriv">not public</span></span>' : '') + '</span></a>';
+      (V(i, 'edp2_fu_tmpl') ? '<span class="ty tm" title="A template without supernova light was built for ' + esc(String(V(i, 'edp2_fu_tmpl')).split('').join(', ')) + '; see Images on its page">SN-free template <b>' + esc(V(i, 'edp2_fu_tmpl')) + '</b></span>' : '') +
+      (spt ? '<span class="ty" title="' + esc('Type from a spectrum: ' + X.txt('sptype_note')) + '">' + esc(spt) + ' <span class="zpriv">' + esc(X.txt('sptype_note').split(',')[0]) + '</span></span>' : '') + '</span></a>';
   }
   // Every card of a level, from its gallery shards; a shard that fails leaves its cards without a figure.
   function load(level) {
@@ -244,9 +259,10 @@
       var i = +el.getAttribute('data-lc'), o = G.cards[String(V(i, 'name'))];
       if (!o || el.getAttribute('data-done')) return;
       el.setAttribute('data-done', '1');
-      el.innerHTML = lcSvg(o, V(i, 'edp2_salt_t0')) || '<span class="none">No light curve</span>';
+      el.innerHTML = lcSvg(o, V(i, 'edp2_salt_t0'), V(i, 'edp2_salt_z')) || '<span class="none">No light curve</span>';
       var im = $('#smp-grid [data-im="' + i + '"]');
       im.innerHTML = typeof o.im === 'string' && /^data:image\/webp;base64,[A-Za-z0-9+/=]+$/.test(o.im) ? '<img src="' + o.im + '" width="104" height="104" alt="DP2 deep coadd around the candidate"><i></i>' : '<span class="none">No stamp</span>';
+      X.anim.watch(im, i, el, o);
     });
     if (done) G.loads[G.cur.level].then(function () {       // cards the shards did not hold
       U.$all('#smp-grid [data-lc]:not([data-done]), #smp-grid [data-im] .sk').forEach(function (el) {
@@ -256,7 +272,8 @@
     });
   }
   // Light curve of one card (build/dp2_followup.py _gallery_item): nightly points and model per band, zero = no supernova light.
-  function lcSvg(o, peak) {
+  // Ticks in rest-frame days from peak, as the day on the animation.
+  function lcSvg(o, peak, z) {
     if (!o || !o.m || !o.p) return '';
     var W = 300, Hh = 128, mb = 16, mt = 4, bands = BANDS.filter(function (b) { return o.m[b] || o.p[b]; }), top = 0, lo = 0, n = 0;
     bands.forEach(function (b) { (o.m[b] || []).forEach(function (v) { if (v > top) top = v; }); n = Math.max(n, (o.m[b] || []).length); });
@@ -275,7 +292,7 @@
     var out = '<line class="zero" x1="0" x2="' + W + '" y1="' + f1(y(0)) + '" y2="' + f1(y(0)) + '"/>';
     var pk = U.isNum(peak) ? peak - o.t0 : null;
     if (pk != null) [-40, -20, 0, 20, 40, 60, 80, 100].forEach(function (t) {
-      var px = x(pk + t);
+      var px = x(pk + t * (1 + (U.isNum(z) ? z : 0)));
       if (px < 10 || px > W - 12) return;
       out += (t === 0 ? '<line class="peak" x1="' + f1(px) + '" x2="' + f1(px) + '" y1="' + mt + '" y2="' + (mt + ph) + '"/>' : '') + '<text x="' + f1(px) + '" y="' + (Hh - 3) + '" text-anchor="middle">' + (t === 0 ? 'peak' : (t > 0 ? '+' : '−') + Math.abs(t)) + '</text>';
     });
@@ -289,7 +306,7 @@
       if (!p[4]) { out += '<path d="M' + f1(px - 2.5) + ' ' + f1(py - 2.5) + 'l5 5m0 -5l-5 5" stroke="' + c + '" stroke-width="1.2" opacity="0.7"/>'; return; }
       out += '<line x1="' + f1(px) + '" x2="' + f1(px) + '" y1="' + f1(y(p[2] - p[3])) + '" y2="' + f1(y(p[2] + p[3])) + '" stroke="' + c + '" stroke-width="1" opacity="0.5"/><circle cx="' + f1(px) + '" cy="' + f1(py) + '" r="2.2" fill="' + c + '"/>';
     });
-    return '<svg viewBox="0 0 ' + W + ' ' + Hh + '" aria-hidden="true">' + out + '</svg>';
+    return '<svg viewBox="0 0 ' + W + ' ' + Hh + '" aria-hidden="true" data-map="' + [x0, x1, mt, ph, lo, hi].map(function (v) { return +v.toPrecision(7); }).join(',') + '">' + out + '<circle class="now" r="4.5" display="none"/></svg>';
   }
 
   // ------------------------------------------------------------------ events and view
@@ -300,7 +317,7 @@
   // previous / next on the object page step through the gallery, and Back returns to the same place
   function remember() {
     G.y = window.scrollY;
-    if (X.setList) X.setList(query(G.cur, G.sort), { href: '#/samples/' + encodeURIComponent(G.cur.key), label: 'Samples · ' + nameOf(G.cur) });
+    if (X.setList) X.setList(query(G.cur, G.sort), { href: '#/samples/' + encodeURIComponent(G.cur.key), label: (X.oneSample() ? 'DP2 sample · ' : 'Samples · ') + nameOf(G.cur) });
   }
   function onClick(e) {
     var b = e.target.closest('[data-gpage]');
@@ -318,7 +335,7 @@
   X.views.home = {
     show: function (arg, prev) {
       if (!X.hasSamples()) { X.tnsHome.show(); return false; }
-      document.title = 'DP2 samples · TNS EDP2 Explorer';
+      document.title = (X.oneSample() ? 'DP2 sample' : 'DP2 samples') + ' · TNS EDP2 Explorer';
       if (!G.built) build();
       if (!$('#smp-tabs')) render();
       var s = resolve(arg), same = G.cur && G.cur.key === s.key;

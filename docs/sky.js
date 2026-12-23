@@ -119,6 +119,7 @@
       var fuP = function (ls) { return [].concat.apply([], ls.map(function (l) { return ((X.F.fuByLevel || {})[l] || []).map(function (c) { return ['fu', c]; }); })); };
       d.push({ id: 'fuG', label: 'DP2 gold sample', priv: true, test: function (i) { return X.fuLevel(X.fuClass(i)) === 'gold'; }, p: fuP(['gold']) },
         { id: 'fu', label: 'All three DP2 samples', priv: true, test: function (i) { return K.FU_SAMPLES.indexOf(X.fuLevel(X.fuClass(i))) >= 0; }, p: fuP(K.FU_SAMPLES) });
+      if (X.oneSample()) d.pop();
     }
     if (U.has('debass')) d.push({ id: 'debass', label: 'DEBASS target', test: function (i) { return !!U.V(i, 'debass'); }, p: [['debass', 'FINISHED'], ['debass', 'YES']] });
     d.push({ id: 'ia', label: 'SN Ia', test: function (i) { return U.classGroup(U.V(i, 'type')) === 'Ia'; }, p: [['cg', 'Ia']] });

@@ -132,5 +132,21 @@ class V2Columns(unittest.TestCase):
             H.table(pub, {})
 
 
+class BrokenScale(unittest.TestCase):
+    """assemble.drop_broken: the EDP2 points of a listed visit go, everything else stays."""
+
+    def test_points_of_a_listed_visit(self):
+        import tempfile
+        from pathlib import Path
+
+        import assemble as A
+        ph = pd.DataFrame({"name": ["2025a", "2025a", "2025a", "2025b", "2025a"], "source": ["edp2_fp", "edp2_dia", "edp2_fp", "edp2_fp", "ztf"], "mjd": [60800.12345, 60800.12345, 60801.5, 60800.12345, 60800.12345]})
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d) / "b.parquet"
+            self.assertEqual(len(A.drop_broken(ph, p)), 5)                      # no list: nothing changes
+            pd.DataFrame({"name": ["2025a"], "band": ["r"], "mjd": [60800.12345]}).to_parquet(p)
+            self.assertEqual(A.drop_broken(ph, p).index.tolist(), [2, 3, 4])
+
+
 if __name__ == "__main__":
     unittest.main()

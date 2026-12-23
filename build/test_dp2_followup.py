@@ -27,19 +27,22 @@ ID = {k: f"77100000000000{n:04d}" for n, k in enumerate(["sept_tns", "sept_dp2",
 def list_row(key, cls, in_sept, fit="free", **over):
     lv, _, st = cls.partition("-")
     r = {"diaObjectId": ID[key], "ra": 10.0, "dec": -40.0, "ebv": 0.01, "in_sept": in_sept, "cls": cls, "level": lv, "status": st or None, "hubble": False,
-         "old_cls": "P1a" if in_sept else None, "z_free": 0.3, "photoz": None, "photoz_lo": None, "photoz_hi": None, "photoz_src": None, "pre": "2+", "fail": None,
+         "old_cls": "P1a" if in_sept else None, "z_free": 0.3, "photoz": None, "photoz_lo": None, "photoz_hi": None, "photoz_src": None, "photoz_quality": None, "pre": "2+", "fail": None,
          "why": "two fits disagree" if st == "look" else None, "unchecked": None,
          "origin": "list" if in_sept else "research", "nid": None if in_sept else "N001", "fit": fit,
          "z": 0.3, "z_err": 0.02, "t0": 60800.0, "t0_err": 0.5, "x1": 0.1, "x1_err": 0.3, "c": -0.02, "c_err": 0.03,
          "x0": 1.2e-5, "mB": 21.0, "mB_err": 0.05, "rchi2": 1.1, "dof": 40, "n_nights": 20, "n_sig5": 8,
-         "specz": None, "specz_public": None, "specz_src": None, "specz_tier": None, "S": 12.0, "S_sp": None,
+         "specz": None, "specz_mark": None, "specz_src": None, "specz_tier": None, "S": 12.0, "S_sp": None,
          "cc_type": "IIP", "img": "clean", "z_alt": None, "flags": None, "recheck": None, "note": None, "snr_max": 40.0,
-         "dmu": 0.1, "tns_name": None, "tns_type": None, "spec_type": None}
+         "dmu": 0.1, "tns_name": None, "tns_type": None, "spec_type": None,
+         "host_flag": "host" if lv in FU.SAMPLES else None, "host_ra": 10.0002 if lv in FU.SAMPLES else None, "host_dec": -40.0001 if lv in FU.SAMPLES else None, "host_cat": "LS-DR10" if lv in FU.SAMPLES else None,
+         "host_conf": None, "host_note": None, "host_r": 20.123 if lv in FU.SAMPLES else None, "host_r_src": None, "tides": "A" if cls == "gold-ok" else None, "dmu_sig": 0.2, "n_points": 18, "n_snr5": 7}
     r.update(over)
     return r
 
 
-def write_export(d: Path, rows, meta=None, readme="Audit: AUDIT PASS\n"):
+def write_export(d: Path, rows, meta=None, readme="Audit: AUDIT PASS\n", texts=None):
+    (d / "texts.json").write_text(json.dumps({"about": "<p>TEXT</p>", "label_end": "(LABEL END)", "sptype_note": "NOTE X"} if texts is None else texts))
     L = pd.DataFrame(rows)
     L.to_parquet(d / "list.parquet")
     lc = []
@@ -79,14 +82,14 @@ class FollowupBase(unittest.TestCase):
         self.old = FU.DIR
         FU.DIR = self.d
         self.rows = [
-            list_row("sept_tns", "gold-ok", True, hubble=True, specz=0.3, specz_public=True, specz_src="TNS", specz_tier="S1", fit="specz"),
-            list_row("sept_dp2", "wide-look", True, fit="specz", specz=0.31, specz_public=False, specz_src="SURVEY X (not public)",
+            list_row("sept_tns", "gold-ok", True, hubble=True, specz=0.3, specz_src="TNS", specz_tier="S1", fit="specz"),
+            list_row("sept_dp2", "wide-look", True, fit="specz", specz=0.31, specz_mark="MARK TEXT", specz_src="SURVEY X (LABEL END)",
                      specz_tier="S1", S_sp=9.0, flags="peak_fit_only;large_offset"),
             list_row("new_free", "gold-look", False),
-            list_row("new_taken", "gold_R-ok", False, specz=0.2, specz_public=True, specz_src="OzDES", specz_tier="S2",
-                     spec_type="Ia (probable)", recheck="host z disagrees with the light curve (SURVEY X spectrum, not public)"),
-            list_row("new_none", "unselected", False, origin="private_z", nid="D001"),
-            list_row("nofit", "supplement", False, fit=None, origin="deep", nid="F001"),
+            list_row("new_taken", "gold_R-ok", False, specz=0.2, specz_src="OzDES", specz_tier="S2",
+                     spec_type="Ia (probable)", recheck="host z disagrees with the light curve (SURVEY X spectrum, LABEL END)"),
+            list_row("new_none", "unselected", False, origin="found somewhere", nid="D001"),
+            list_row("nofit", "supplement", False, fit=None, origin="found elsewhere", nid="F001"),
         ]
 
     def tearDown(self):
@@ -136,14 +139,12 @@ class Placement(FollowupBase):
         self.assertTrue(L.at[ID["new_none"], "new_row"])
         m = FU.meta(F)
         self.assertEqual((m["n"], m["n_new"], m["n_on_tns"], m["n_new_tns"], m["n_new_rows"], m["n_with_fit"]), (6, 4, 2, 1, 3, 5))
-        self.assertEqual((m["n_specz"], m["n_specz_public"], m["n_specz_private"], m["n_fixed_private"]), (3, 2, 1, 1))
+        self.assertEqual((m["n_specz"], m["n_specz_samples"]), (3, 3))
         self.assertEqual(m["by_level"], {"gold": 2, "gold_R": 1, "wide": 1, "supplement": 1, "unselected": 1})
         self.assertEqual(m["classes"][:2], ["gold-ok", "gold-look"])
-        self.assertEqual((m["n_samples"], m["by_status"], m["n_hubble"], m["n_hubble_public"], m["n_zalt"]), (4, {"ok": 2, "look": 2}, 1, 1, 0))
+        self.assertEqual((m["n_samples"], m["by_status"], m["n_hubble"], m["n_zalt"]), (4, {"ok": 2, "look": 2}, 1, 0))
         self.assertNotIn("n_left_out", m)
-        self.assertEqual((m["n_sptype"], m["sptype_src"]), (1, FU.DEFAULT_SPTYPE_SRC))        # meta.json has no label
-        F = self.load(meta={"n": 6, "sptype_src": "SURVEY X spectrum (not public)"})
-        self.assertEqual(FU.meta(F)["sptype_src"], "SURVEY X spectrum (not public)")              # the label comes with the data
+        self.assertEqual((m["n_sptype"], m["texts"]), (1, {"about": "<p>TEXT</p>", "sptype_note": "NOTE X"}))        # the wording comes with the data; label_end stays in the build
         self.assertIn(ID["sept_dp2"], F["ids"])
 
     def test_lightcurve_notes_mark_clipped_points(self):
@@ -177,7 +178,9 @@ class Columns(FollowupBase):
         self.assertIsNone(f.at[ID["nofit"], "edp2_salt_x0"])
         self.assertEqual(f.at[ID["nofit"], "edp2_fu_lvl"], "supplement")
         self.assertIsNone(f.at[ID["nofit"], "edp2_fu_st"])
-        self.assertIs(f.at[ID["sept_dp2"], "edp2_fu_szpub"], False)
+        self.assertEqual((f.at[ID["sept_dp2"], "edp2_fu_szmark"], f.at["2025took", "edp2_fu_szmark"]), ("MARK TEXT", None))
+        self.assertEqual([f.at["2025took", c] for c in ("edp2_salt_nights", "edp2_salt_nsig5", "edp2_salt_iac", "edp2_fu_dmuerr", "edp2_fu_mb")], [18, 7, None, 0.2, 21.0])      # points of the fit, no Ia-consistent flag
+        self.assertEqual([f.at["2025took", c] for c in ("edp2_fu_hflag", "edp2_fu_hra", "edp2_fu_hdec", "edp2_fu_hcat", "edp2_fu_hr", "edp2_fu_tides")], ["host", 10.0002, -40.0001, "LS-DR10", 20.12, "A"])
         self.assertEqual(f.at[ID["sept_dp2"], "edp2_fu_fit"], "specz")
         self.assertEqual(f.at[ID["sept_dp2"], "edp2_salt_id"], ID["sept_dp2"])
         self.assertIsNone(f.at["2025took", "edp2_fu_sptype"])
@@ -188,8 +191,8 @@ class Columns(FollowupBase):
         r["diaObjectId"] = ID["new_taken"]
         v = FU.fu_values(r)
         self.assertEqual(v["edp2_fu_sptype"], "Ia (probable)")
-        self.assertTrue(v["edp2_fu_recheck"].endswith("(SURVEY X spectrum, not public)"))
-        FU.guard_text(pd.DataFrame({"x": [FU.DEFAULT_SPTYPE_SRC, *FU.SPTYPES]}), "test")     # allowed strings pass
+        self.assertTrue(v["edp2_fu_recheck"].endswith("(SURVEY X spectrum, LABEL END)"))
+        FU.guard_text(pd.DataFrame({"x": FU.SPTYPES}), "test")     # allowed strings pass
         rows = [{k: v for k, v in r0.items() if k != "spec_type"} for r0 in self.rows]   # an older export
         F = self.load(rows)
         self.assertTrue(F["L"]["spec_type"].isna().all())
@@ -199,6 +202,10 @@ class Columns(FollowupBase):
         F = self.load()
         self.assertEqual(list(FU.extra_rows(F, 199)["shard"]), [D.XSHARD_BASE + 1, D.XSHARD_BASE + 2, D.XSHARD_BASE + 2])  # rows 199-201
         x = FU.extra_rows(F, 150)
+        f = self.frame(F, [ID["new_taken"]])
+        F["by_row"][ID["new_taken"]]["tns_name"] = "2025name"
+        FU.apply_rows(F, f)
+        self.assertEqual((f.at[0, "edp2_salt_tns"], f.at[0, "edp2_salt_tnssep"]), ("2025name", None))      # the TNS name of the list
         self.assertEqual(list(x["name"]), sorted([ID["new_taken"], ID["new_none"], ID["nofit"]]))
         self.assertEqual(list(x["shard"]), [D.XSHARD_BASE + 1] * 3)
         self.assertEqual(x.set_index("name").at[ID["new_taken"], "edp2_salt_tns"], "AT 2025took")
@@ -261,7 +268,7 @@ class Refusals(FollowupBase):
                 self.load()
             self.assertNotIn(word, str(e.exception).lower())                # the message names the column only
             with self.assertRaises(SystemExit):                             # a reduction word is refused in a label too
-                FU.guard_text(pd.DataFrame({"x": [f"{word} (not public)"]}), "test")
+                FU.guard_text(pd.DataFrame({"x": [f"{word} (LABEL END)"]}), "test", "(LABEL END)")
         finally:
             FU._REDUCTION_WORDS.clear()
             FU._REDUCTION_WORDS.update(old)
@@ -271,17 +278,24 @@ class Refusals(FollowupBase):
         old = set(FU._SOURCE_WORDS)
         FU._SOURCE_WORDS.add(hashlib.sha256(word.encode()).hexdigest())
         try:
-            g = lambda v: FU.guard_text(pd.DataFrame({"x": [v]}), "test")     # noqa: E731
-            g(f"PROG {word} (not public)")                                  # a source label: generic suffix rule
-            g(f"host z disagrees (PROG {word} spectrum, not public)")
+            g = lambda v, end="(LABEL END)": FU.guard_text(pd.DataFrame({"x": [v]}), "test", end)     # noqa: E731
+            g(f"PROG {word} (LABEL END)")                                   # a source label: the ending the export names
+            g(f"host z disagrees (PROG {word} spectrum, LABEL END)")
+            with self.assertRaises(SystemExit):
+                g(f"PROG {word} (LABEL END)", None)                          # an export without such an ending: refused everywhere
             with self.assertRaises(SystemExit):
                 g(f"redshift from {word}")
         finally:
             FU._SOURCE_WORDS.clear()
             FU._SOURCE_WORDS.update(old)
 
-    def test_label_must_agree_with_specz_public(self):
-        self.rows[1]["specz_public"] = True                                 # label says "(not public)"
+    def test_host_flag_and_position_must_agree(self):
+        self.rows[0]["host_ra"] = None
+        with self.assertRaises(SystemExit):
+            self.load()
+
+    def test_label_must_agree_with_the_mark(self):
+        self.rows[1]["specz_mark"] = None                                   # the label has the ending
         with self.assertRaises(SystemExit):
             self.load()
 
@@ -295,7 +309,7 @@ class Refusals(FollowupBase):
         with self.assertRaises(SystemExit):
             self.load(rows)
         rows = [dict(r) for r in self.rows]
-        rows[2]["origin"] = "elsewhere"
+        rows[2]["host_flag"] = "elsewhere"
         with self.assertRaises(SystemExit):
             self.load(rows)
         write_export(self.d, self.rows)

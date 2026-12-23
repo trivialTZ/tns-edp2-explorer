@@ -153,6 +153,63 @@ class CheckPublic(unittest.TestCase):
         (self.enc / "x000.js").write_text(f"TNSX.onShard(10000,{json.dumps(PLAIN_LC)});\n")
         self.assertFails()
 
+    # ---- the second layer (data/edp2g/): same shapes, its own key
+    def add_group(self):
+        g = self.root / "data" / "edp2g"
+        g.mkdir()
+        (g / "keyinfo.js").write_text(keyinfo())
+        (g / "catalog.js").write_text(enc_blob("catalog"))
+        for sh in (0, 1):
+            (g / f"{sh:03d}.js").write_text(enc_blob(f"lc-{sh:03d}"))
+        return g
+
+    def test_group_layer_passes(self):
+        self.add_group()
+        self.assertEqual(self.run_check(), 0)
+
+    def test_plaintext_in_group_layer_fails(self):
+        (self.add_group() / "000.js").write_text(f'TNSX.onEnc("lc-000",{json.dumps(PLAIN_LC)});\n')
+        self.assertFails()
+
+    def test_group_layer_needs_every_shard_and_no_other_file(self):
+        g = self.add_group()
+        (g / "notes.txt").write_text("x")
+        self.assertFails()
+        (g / "notes.txt").unlink()
+        (g / "001.js").unlink()
+        self.assertFails()
+
+    def test_team_file_in_the_group_folder_fails(self):
+        g = self.add_group()
+        (g / "001.js").write_text((self.enc / "001.js").read_text())
+        self.assertFails()
+
+    def test_two_layers_with_one_salt_fail(self):
+        (self.add_group() / "keyinfo.js").write_text((self.enc / "keyinfo.js").read_text())
+        self.assertFails()
+
+    def test_other_size_in_the_other_layer_fails(self):
+        (self.add_group() / "001.js").write_text(enc_blob("lc-001", 2 * 4096))
+        self.assertFails()
+
+    def test_only_files_on_the_list_are_allowed(self):
+        """Whatever it contains: an image in a new folder or in the root, an unknown script, a JSON file."""
+        for name, body in (("data/anim/x.webp", WEBP), ("figure.webp", WEBP), ("extra.js", b"var a = 1;"), ("data/list.json", b"{}"), ("notes.md", b"x"), ("data/lc/abc.js", b"x")):
+            f = self.root / name
+            f.parent.mkdir(exist_ok=True)
+            f.write_bytes(body)
+            self.assertFails()
+            f.unlink()
+            if f.parent.name == "anim":
+                f.parent.rmdir()
+        for name in ("index.html", "app.js", "style.css", ".nojekyll"):
+            (self.root / name).write_text("x")
+        self.assertEqual(self.run_check(), 0)
+
+    def test_dp2_id_in_a_page_script_fails(self):
+        (self.root / "app.js").write_text("var x = '" + "7" + "2" * 17 + "';")
+        self.assertFails()
+
     def test_missing_keyinfo_fails(self):
         (self.enc / "keyinfo.js").unlink()
         self.assertFails()

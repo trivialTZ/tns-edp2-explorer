@@ -26,6 +26,10 @@ plaintext SHA-256 -> ciphertext-file SHA-256 per file, and every IV used under t
 key. A changed plaintext is always sealed with a fresh random IV that has never been
 used under the key. A new password, or rotate=True (assemble.py --rotate), draws a
 new salt and re-encrypts everything.
+
+Two layers can sit side by side, each with its own password, key, folder, additional-data prefix and
+state file: TEAM (data/edp2/) and GROUP (data/edp2g/, build/group_layer.py: a reduced copy for a wider
+group of data-rights holders). The passwords must differ, and the build checks that neither opens the other layer.
 """
 from __future__ import annotations
 
@@ -38,6 +42,7 @@ import shutil
 import tempfile
 import unicodedata
 from pathlib import Path
+from typing import NamedTuple
 
 from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
@@ -45,10 +50,20 @@ from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 import check_public as CP
 import common as C
 
-ENV_KEY = "TNSX_SITE_PASSWORD"
+
+
+class Layer(NamedTuple):
+    dir: str           # folder under data/
+    env: str           # name of the password in the rubin_hackathon .env
+    aad: str           # additional-data prefix (docs/team.js LAYERS)
+    state: str         # stem of the private state file
+
+
+TEAM = Layer(CP.ENC_DIR, "TNSX_SITE_PASSWORD", "tnsx-edp2/v1/", "crypto_state")
+GROUP = Layer(CP.GROUP_DIR, "TNSX_GROUP_PASSWORD", "tnsx-edp2g/v1/", "crypto_state_group")
+LAYERS = (TEAM, GROUP)
 ITERATIONS = 600_000
 CHECK_TEXT = "tnsx-edp2 key check v1"     # docs/team.js compares against the same constant
-AAD_PREFIX = "tnsx-edp2/v1/"
 MIN_PASSWORD_LEN = 12
 PAD = CP.PAD_BYTES
 STATE_VERSION = 1
@@ -58,14 +73,20 @@ class LayerError(RuntimeError):
     """Raised when the encrypted layer cannot be built or fails its self-check."""
 
 
-def get_password() -> str:
-    """TNSX_SITE_PASSWORD from the rubin_hackathon .env (or the environment). Never print it."""
-    pw = (C.read_env().get(ENV_KEY) or os.environ.get(ENV_KEY) or "").strip()   # the site trims input too
+def get_password(layer: Layer = TEAM) -> str:
+    """The layer's password from the rubin_hackathon .env (or the environment). Never print it."""
+    pw = (C.read_env().get(layer.env) or os.environ.get(layer.env) or "").strip()   # the site trims input too
     if not pw:
-        raise LayerError(f"{ENV_KEY} is not set in {C.ENV_FILE} or the environment")
+        raise LayerError(f"{layer.env} is not set in {C.ENV_FILE} or the environment")
     if len(pw) < MIN_PASSWORD_LEN:
-        raise LayerError(f"{ENV_KEY} is shorter than {MIN_PASSWORD_LEN} characters; use a long random password")
+        raise LayerError(f"{layer.env} is shorter than {MIN_PASSWORD_LEN} characters; use a long random password")
     return pw
+
+
+def check_distinct(team: str, group: str) -> None:
+    """Refuse one password for both layers (it would open the fuller one)."""
+    if unicodedata.normalize("NFC", team) == unicodedata.normalize("NFC", group):
+        raise LayerError(f"{TEAM.env} and {GROUP.env} must be different passwords")
 
 
 def derive_key(password: str, salt: bytes, iterations: int = ITERATIONS) -> bytes:
@@ -81,24 +102,31 @@ def sha256(b: bytes) -> str:
     return hashlib.sha256(b).hexdigest()
 
 
-def pad_json(obj) -> bytes:
+def pad_json(obj, least: int = 0) -> bytes:
+    """Compact JSON, space-padded to a multiple of PAD and to at least `least` bytes."""
     raw = json.dumps(obj, separators=(",", ":"), ensure_ascii=False, allow_nan=False).encode("utf-8")
-    return raw + b" " * ((-len(raw)) % PAD)
+    n = max(len(raw), least)
+    return raw + b" " * (n + (-n) % PAD - len(raw))
 
 
-def seal(key: bytes, name: str, plaintext: bytes, used_ivs: set[str]) -> dict:
+def common_sizes(a: dict[int, dict], b: dict[int, dict], n_shards: int) -> dict[int, int]:
+    """Padded size of each public shard number when two layers are written together: the larger of the two, so that the file sizes do not tell the layers apart."""
+    return {sh: max(len(pad_json(a.get(sh, {}))), len(pad_json(b.get(sh, {})))) for sh in range(n_shards)}
+
+
+def seal(key: bytes, name: str, plaintext: bytes, used_ivs: set[str], layer: Layer = TEAM) -> dict:
     """Encrypt with a fresh random IV never used under this key (recorded in used_ivs)."""
     while True:
         iv = os.urandom(CP.IV_BYTES)
         if b64(iv) not in used_ivs:
             break
     used_ivs.add(b64(iv))
-    ct = AESGCM(key).encrypt(iv, plaintext, (AAD_PREFIX + name).encode("ascii"))
+    ct = AESGCM(key).encrypt(iv, plaintext, (layer.aad + name).encode("ascii"))
     return {"iv": b64(iv), "ct": b64(ct)}
 
 
-def unseal(key: bytes, name: str, iv: bytes, ct: bytes) -> bytes:
-    return AESGCM(key).decrypt(iv, ct, (AAD_PREFIX + name).encode("ascii"))
+def unseal(key: bytes, name: str, iv: bytes, ct: bytes, layer: Layer = TEAM) -> bytes:
+    return AESGCM(key).decrypt(iv, ct, (layer.aad + name).encode("ascii"))
 
 
 def keyinfo_js(salt: bytes, iterations: int, check: dict) -> str:
@@ -115,12 +143,12 @@ def _roundtrip(obj):
 
 
 # ------------------------------------------------------------------ private state (salt, manifest, IVs)
-def state_path(site: Path) -> Path:
-    """PRIVATE/crypto_state.json for docs/; a separate file for any other --out site."""
+def state_path(site: Path, layer: Layer = TEAM) -> Path:
+    """PRIVATE/crypto_state.json for docs/ (crypto_state_group.json for the group layer); a separate file for any other --out site."""
     site = site.resolve()
     if site == C.SITE.resolve():
-        return C.PRIVATE / "crypto_state.json"
-    return C.PRIVATE / f"crypto_state.{sha256(str(site).encode())[:12]}.json"
+        return C.PRIVATE / f"{layer.state}.json"
+    return C.PRIVATE / f"{layer.state}.{sha256(str(site).encode())[:12]}.json"
 
 
 def _load_state(path: Path) -> dict | None:
@@ -145,7 +173,7 @@ def _save_state(path: Path, st: dict) -> None:
 
 
 def _plan(final: Path, password: str, plain: dict[str, tuple[str, bytes]], state: dict | None,
-          rotate: bool) -> tuple[dict[str, str], dict, dict]:
+          rotate: bool, layer: Layer = TEAM) -> tuple[dict[str, str], dict, dict]:
     """Decide the key and every file's text. Returns (files, new_state, info).
 
     The key is kept when the password still opens the existing keyinfo.js check blob and
@@ -170,7 +198,7 @@ def _plan(final: Path, password: str, plain: dict[str, tuple[str, bytes]], state
             if ki["iter"] != ITERATIONS:
                 raise ValueError("iteration count changed")
             k = derive_key(password, ki["salt"], ki["iter"])
-            if unseal(k, "check", ki["iv"], ki["ct"]) != CHECK_TEXT.encode("utf-8"):
+            if unseal(k, "check", ki["iv"], ki["ct"], layer) != CHECK_TEXT.encode("utf-8"):
                 raise ValueError("unexpected check plaintext")
             key, salt, keyinfo_txt = k, ki["salt"], txt
             ivs.add(b64(ki["iv"]))
@@ -189,7 +217,7 @@ def _plan(final: Path, password: str, plain: dict[str, tuple[str, bytes]], state
                     try:
                         raw = f.read_bytes()
                         _, iv, ct = CP.parse_enc(raw.decode("ascii"))
-                        manifest[fn] = {"sha256": sha256(unseal(key, name, iv, ct)), "file_sha256": sha256(raw)}
+                        manifest[fn] = {"sha256": sha256(unseal(key, name, iv, ct, layer)), "file_sha256": sha256(raw)}
                         ivs.add(b64(iv))
                     except (OSError, ValueError, InvalidTag):
                         continue
@@ -200,7 +228,7 @@ def _plan(final: Path, password: str, plain: dict[str, tuple[str, bytes]], state
     if key is None:
         salt = os.urandom(CP.SALT_BYTES)
         key = derive_key(password, salt)
-        keyinfo_txt = keyinfo_js(salt, ITERATIONS, seal(key, "check", CHECK_TEXT.encode("utf-8"), ivs))
+        keyinfo_txt = keyinfo_js(salt, ITERATIONS, seal(key, "check", CHECK_TEXT.encode("utf-8"), ivs, layer))
     files = {"keyinfo.js": keyinfo_txt}
     new_manifest = {}
     for fn, (name, pt) in plain.items():
@@ -212,7 +240,7 @@ def _plan(final: Path, password: str, plain: dict[str, tuple[str, bytes]], state
                 txt = raw.decode("ascii")
                 info["reused"] += 1
         if txt is None:
-            txt = enc_js(name, seal(key, name, pt, ivs))
+            txt = enc_js(name, seal(key, name, pt, ivs, layer))
             info["sealed"] += 1
         files[fn] = txt
         new_manifest[fn] = {"sha256": h, "file_sha256": sha256(txt.encode("ascii"))}
@@ -222,28 +250,29 @@ def _plan(final: Path, password: str, plain: dict[str, tuple[str, bytes]], state
 
 def write_layer(data_dir: Path, password: str, catalog: dict, shards: dict[int, dict], n_shards: int,
                 secret_ids: set[str], rotate: bool = False, state_file: Path | None = None,
-                xshards: dict[int, dict] | None = None) -> tuple[int, dict]:
+                xshards: dict[int, dict] | None = None, layer: Layer = TEAM, least: dict[int, int] | None = None, more: bool = False) -> tuple[int, dict]:
     """Encrypt `catalog`, one blob per shard 0..n_shards-1 and one per extra shard (xshards,
-    keys 0..n-1: rows that exist only in the encrypted catalogue) into data_dir/edp2/.
+    keys 0..n-1: rows that exist only in the encrypted catalogue) into data_dir/<layer.dir>/.
+    `least`: smallest padded size per shard (common_sizes); `more`: the other layer is written next (its sizes are checked then).
 
     Files are staged in a scratch directory under cache/, self-checked, then swapped in.
     On any failure the previous layer is put back unchanged (so the key is not lost and
     the next build does not rotate) and the state file is untouched. Returns
     (bytes written, plan info).
     """
-    final = data_dir / CP.ENC_DIR
-    state_file = state_file or state_path(data_dir.parent)
+    final = data_dir / layer.dir
+    state_file = state_file or state_path(data_dir.parent, layer)
     if state_file.resolve().is_relative_to(C.REPO.resolve()):
         raise LayerError("refusing to keep the crypto state inside the public repo")
     plain = {"catalog.js": ("catalog", pad_json(catalog))}
     for sh in range(n_shards):
-        plain[f"{sh:03d}.js"] = (f"lc-{sh:03d}", pad_json(shards.get(sh, {})))
+        plain[f"{sh:03d}.js"] = (f"lc-{sh:03d}", pad_json(shards.get(sh, {}), (least or {}).get(sh, 0)))
     xshards = xshards or {}
     if sorted(xshards) != list(range(len(xshards))):
         raise LayerError("extra shards must be numbered 0..n-1")
     for k in range(len(xshards)):
         plain[f"x{k:03d}.js"] = (f"lc-x{k:03d}", pad_json(xshards[k]))
-    files, new_state, info = _plan(final, password, plain, _load_state(state_file), rotate)
+    files, new_state, info = _plan(final, password, plain, _load_state(state_file), rotate, layer)
     C.CACHE.mkdir(parents=True, exist_ok=True)
     tmp = Path(tempfile.mkdtemp(prefix="edp2_layer_", dir=C.CACHE))
     backup, moved_in = None, False
@@ -252,14 +281,15 @@ def write_layer(data_dir: Path, password: str, catalog: dict, shards: dict[int, 
         for fn, txt in files.items():
             (tmp / fn).write_text(txt)
             size += len(txt)
-        self_check(tmp, password, catalog, shards, n_shards, secret_ids, xshards)
+        self_check(tmp, password, catalog, shards, n_shards, secret_ids, xshards, layer)
+        check_other_layers(data_dir, password, layer)
         if final.exists():
-            backup = Path(tempfile.mkdtemp(prefix="edp2_layer_prev_", dir=C.CACHE)) / "edp2"
+            backup = Path(tempfile.mkdtemp(prefix="edp2_layer_prev_", dir=C.CACHE)) / layer.dir
             shutil.move(str(final), str(backup))
         shutil.move(str(tmp), str(final))
         moved_in = True
         final.chmod(0o755)                       # mkdtemp creates 0700
-        site_scan(data_dir.parent, password, secret_ids)
+        site_scan(data_dir.parent, password, secret_ids, more)
     except BaseException:
         shutil.rmtree(tmp, ignore_errors=True)
         if moved_in:
@@ -273,14 +303,14 @@ def write_layer(data_dir: Path, password: str, catalog: dict, shards: dict[int, 
     _save_state(state_file, new_state)
     # Stability: an immediate rebuild from the same inputs must leave every file byte-identical
     # (a zero diff under data/edp2/), so a no-change refresh commits nothing here.
-    again, _, info2 = _plan(final, password, plain, _load_state(state_file), rotate=False)
+    again, _, info2 = _plan(final, password, plain, _load_state(state_file), False, layer)
     if info2["sealed"] or info2["key"] != "kept" or any((final / fn).read_text() != t for fn, t in again.items()):
-        raise LayerError("self-check: a no-change rebuild would rewrite files under data/edp2/")
+        raise LayerError("self-check: a no-change rebuild would rewrite files under data/" + layer.dir + "/")
     return size, info
 
 
 def self_check(d: Path, password: str, catalog: dict, shards: dict[int, dict], n_shards: int,
-               secret_ids: set[str], xshards: dict[int, dict] | None = None) -> None:
+               secret_ids: set[str], xshards: dict[int, dict] | None = None, layer: Layer = TEAM) -> None:
     """Decrypt every file with the password and compare to the source; a wrong password
     and a swapped blob name must fail; the files must hold nothing but ciphertext."""
     names = sorted(p.name for p in d.iterdir())
@@ -300,19 +330,19 @@ def self_check(d: Path, password: str, catalog: dict, shards: dict[int, dict], n
         raise LayerError(f"self-check: output does not have the public shape: {e}") from None
     key = derive_key(password, ki["salt"], ki["iter"])
     try:
-        if unseal(key, "check", ki["iv"], ki["ct"]).decode("utf-8") != CHECK_TEXT:
+        if unseal(key, "check", ki["iv"], ki["ct"], layer).decode("utf-8") != CHECK_TEXT:
             raise LayerError("self-check: key-check plaintext differs")
-        got = json.loads(unseal(key, "catalog", *blobs["catalog"]).decode("utf-8"))
+        got = json.loads(unseal(key, "catalog", *blobs["catalog"], layer).decode("utf-8"))
         if got != _roundtrip(catalog):
             raise LayerError("self-check: decrypted catalog differs from the source")
         for sh in range(n_shards):
             name = f"lc-{sh:03d}"
-            got = json.loads(unseal(key, name, *blobs[name]).decode("utf-8"))
+            got = json.loads(unseal(key, name, *blobs[name], layer).decode("utf-8"))
             if got != _roundtrip(shards.get(sh, {})):
                 raise LayerError(f"self-check: decrypted {name} differs from the source")
         for k in range(len(xshards)):
             name = f"lc-x{k:03d}"
-            got = json.loads(unseal(key, name, *blobs[name]).decode("utf-8"))
+            got = json.loads(unseal(key, name, *blobs[name], layer).decode("utf-8"))
             if got != _roundtrip(xshards[k]):
                 raise LayerError(f"self-check: decrypted {name} differs from the source")
     except InvalidTag:
@@ -326,11 +356,30 @@ def self_check(d: Path, password: str, catalog: dict, shards: dict[int, dict], n
         attempts.append(("lc-000, wrong password", wrong, "lc-000", *blobs["lc-000"]))
     for label, k, name, iv, ct in attempts:
         try:
-            unseal(k, name, iv, ct)
+            unseal(k, name, iv, ct, layer)
         except InvalidTag:
             continue
         raise LayerError(f"self-check: {label} decrypted")
     _scan_files(d, password, secret_ids)
+
+
+def opens(d: Path, password: str, layer: Layer) -> bool:
+    """Does `password` open the key check of the layer files in d?"""
+    ki = CP.parse_keyinfo((d / "keyinfo.js").read_text())
+    try:
+        return unseal(derive_key(password, ki["salt"], ki["iter"]), "check", ki["iv"], ki["ct"], layer) == CHECK_TEXT.encode("utf-8")
+    except InvalidTag:
+        return False
+
+
+def check_other_layers(data_dir: Path, password: str, layer: Layer) -> None:
+    """The password of this layer must not open any other layer of the site, whatever additional data is tried."""
+    for o in LAYERS:
+        d = data_dir / o.dir
+        if o.dir == layer.dir or not (d / "keyinfo.js").is_file():
+            continue
+        if any(opens(d, password, x) for x in LAYERS):
+            raise LayerError(f"self-check: the password of data/{layer.dir}/ also opens data/{o.dir}/")
 
 
 _LONG_INT = re.compile(r"(?<!\d)\d{15,20}(?!\d)")
@@ -352,12 +401,12 @@ def _scan_files(root: Path, password: str, secret_ids: set[str]) -> None:
             raise LayerError(f"leak scan: {len(hit)} EDP2 diaObjectId(s) in plaintext in {rel}")
 
 
-def site_scan(site: Path, password: str, secret_ids: set[str]) -> None:
+def site_scan(site: Path, password: str, secret_ids: set[str], more: bool = False) -> None:
     """Whole-site checks after the layer is in place: no password, no EDP2 IDs anywhere,
     no 'edp2_' field names in any data file, and check_public passes."""
     _scan_files(site, password, secret_ids)
     for f in sorted((site / "data").rglob("*")):
         if f.is_file() and "edp2_" in f.read_text(errors="ignore"):
             raise LayerError(f"leak scan: plaintext 'edp2_' in {f.relative_to(site)}")
-    if CP.main(site) != 0:
+    if CP.main(site, sizes=not more) != 0:
         raise LayerError("check_public failed on the site after writing the layer")

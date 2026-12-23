@@ -82,7 +82,7 @@ SOURCES = {
                      desc="Rubin DP2 difference-image detections (dp2.DiaSource). Proprietary."),
     "edp2_fp": dict(label="EDP2 forced (ForcedSourceOnDiaObject)", public=False, survey="LSST",
                     desc="Rubin DP2 forced difference-image photometry at the DiaObject position "
-                         "on every overlapping visit (psfDiffFlux). Proprietary."),
+                         "on every overlapping visit (psfDiffFlux), without visits whose flux scale is broken there. Proprietary."),
     "lsst_alert": dict(label="LSST alerts (Fink)", public=True, survey="LSST",
                        desc="Public Rubin alert-stream DiaSources served by the Fink LSST broker."),
     "lsst_alert_fp": dict(label="LSST alert forced (Fink)", public=True, survey="LSST",

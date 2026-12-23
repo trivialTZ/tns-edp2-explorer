@@ -6,7 +6,8 @@ Stdlib only: runs from the pre-commit hook and CI.  Usage: check_public.py [docs
 Plaintext EDP2 data may never appear under docs/. The one exception is the
 encrypted team-access layer in docs/data/edp2/ (SCHEMA.md section 3): every file
 there must be exactly one of the shapes below, with base64 fields and nothing else,
-and each ciphertext must be padded and look like ciphertext rather than text.
+and each ciphertext must be padded and look like ciphertext rather than text. A second,
+reduced layer with its own password may sit in docs/data/edp2g/ under the same rules.
 
     keyinfo.js  TNSX.onKeyInfo({"v":1,"kdf":"PBKDF2-SHA256","iter":N,"salt":B64,"check":{"iv":B64,"ct":B64}});
     catalog.js  TNSX.onEnc("catalog",{"iv":B64,"ct":B64});
@@ -37,12 +38,22 @@ from pathlib import Path
 import host_photoz_schema as HP
 
 MAX_BYTES = 50_000_000
+# Every file the site may hold, by its path under docs/. Anything else is refused, whatever it contains: a new page or data product is added here on purpose.
+ALLOWED = [re.compile(p) for p in (
+    r"\.nojekyll|index\.html|style\.css",
+    r"(about|anim|app|classifiers|data|explore|filters|gif|home|host-photoz|object|samples|sky|team)\.js",
+    r"data/(catalog|host_photoz|visits)\.js",
+    r"data/(lc|clf|spec)/\d{3}\.js",
+    r"data/(stamps|hosts)/[A-Za-z0-9_.+-]+\.webp",
+    r"data/download/(catalog\.csv|classifiers\.csv\.gz|photometry\.csv\.gz|MANIFEST\.json)",
+    r"data/(edp2|edp2g)/(keyinfo|catalog|x?\d{3})\.js")]
 DP2_ID = re.compile(r"(?<!\d)7\d{17}(?!\d)")          # DP2 catalog diaObjectIds are ~7.6e17
 PRIVATE_SOURCE = re.compile(r'"edp2_(dia|fp)"')
 PRIVATE_COL = re.compile(r"edp2|diaobjectid|sep_arcsec", re.I)
 
 # ---- encrypted layer (data/edp2/)
 ENC_DIR = "edp2"
+GROUP_DIR = "edp2g"                # the reduced layer for a wider group (build/group_layer.py)
 MIN_ITER = 600_000
 SALT_BYTES, IV_BYTES, TAG_BYTES = 16, 12, 16
 PAD_BYTES = 4096                 # plaintexts are space-padded to a multiple of this
@@ -112,20 +123,20 @@ def parse_enc(txt: str) -> tuple[str, bytes, bytes]:
     return name, iv, ct
 
 
-def check_enc_dir(root: Path) -> list[str]:
-    """Errors for docs/data/edp2/: only the encrypted shapes, one file per lightcurve shard, plus
+def check_enc_dir(root: Path, enc: str = ENC_DIR) -> list[str]:
+    """Errors for docs/data/edp2/ (or edp2g/): only the encrypted shapes, one file per lightcurve shard, plus
     x000.js .. xNNN.js (contiguous) for team-only rows that have no public row."""
-    d = root / "data" / ENC_DIR
+    d = root / "data" / enc
     if not d.exists():
         return []
     errs = []
     if not d.is_dir():
-        return [f"data/{ENC_DIR}: must be a directory"]
+        return [f"data/{enc}: must be a directory"]
     shards, xshards = set(), set()
     for f in sorted(d.iterdir()):
-        rel = f"data/{ENC_DIR}/{f.name}"
+        rel = f"data/{enc}/{f.name}"
         if not f.is_file():
-            errs.append(f"{rel}: only files are allowed in data/{ENC_DIR}/")
+            errs.append(f"{rel}: only files are allowed in data/{enc}/")
             continue
         txt = f.read_text(errors="replace")
         try:
@@ -141,20 +152,50 @@ def check_enc_dir(root: Path) -> list[str]:
                 elif f.name != "catalog.js":
                     shards.add(f.name)
             else:
-                raise ValueError(f"unexpected file; data/{ENC_DIR}/ may hold only keyinfo.js, catalog.js, NNN.js and xNNN.js")
+                raise ValueError(f"unexpected file; data/{enc}/ may hold only keyinfo.js, catalog.js, NNN.js and xNNN.js")
         except ValueError as e:
             errs.append(f"{rel}: {e}")
     for need in ("keyinfo.js", "catalog.js"):
         if not (d / need).is_file():
-            errs.append(f"data/{ENC_DIR}/{need}: missing")
+            errs.append(f"data/{enc}/{need}: missing")
     lc = root / "data" / "lc"
     public = {f.name for f in lc.iterdir() if SHARD_FILE.fullmatch(f.name)} if lc.is_dir() else set()
     if shards != public:
-        errs.append(f"data/{ENC_DIR}/: shard files must match data/lc/ one to one "
+        errs.append(f"data/{enc}/: shard files must match data/lc/ one to one "
                     f"({len(shards - public)} extra, {len(public - shards)} missing)")
     if xshards != {f"x{k:03d}.js" for k in range(len(xshards))}:
-        errs.append(f"data/{ENC_DIR}/: xNNN.js files must run from x000.js without gaps")
+        errs.append(f"data/{enc}/: xNNN.js files must run from x000.js without gaps")
     return errs
+
+
+def check_two_layers(root: Path, sizes: bool = True) -> list[str]:
+    """The two layers have different keys, so they can share neither a salt nor a file: a file found in both
+    folders is a team file in the group folder (or the other way round)."""
+    a, b = root / "data" / ENC_DIR, root / "data" / GROUP_DIR
+    if not (a.is_dir() and b.is_dir()):
+        return []
+    errs = []
+    try:
+        if parse_keyinfo((a / "keyinfo.js").read_text())["salt"] == parse_keyinfo((b / "keyinfo.js").read_text())["salt"]:
+            errs.append(f"data/{GROUP_DIR}/keyinfo.js: same salt as data/{ENC_DIR}/")
+    except (OSError, ValueError):
+        pass                                   # reported by check_enc_dir
+    seen = {f.read_bytes(): f.name for f in a.iterdir() if f.is_file()}
+    errs += [f"data/{GROUP_DIR}/{f.name}: identical to data/{ENC_DIR}/{seen[f.read_bytes()]}"
+             for f in sorted(b.iterdir()) if f.is_file() and f.read_bytes() in seen]
+    if not sizes:
+        return errs
+    # the shard of a public shard number has the same size in both layers: a difference would show which hold more
+    errs += [f"data/{GROUP_DIR}/{f.name}: another size than data/{ENC_DIR}/{f.name}" for f in sorted(b.iterdir())
+             if SHARD_FILE.fullmatch(f.name) and (a / f.name).is_file() and len(parse_enc_size(f)) != len(parse_enc_size(a / f.name))]
+    return errs
+
+
+def parse_enc_size(f: Path) -> bytes:
+    try:
+        return parse_enc(f.read_text())[2]
+    except (OSError, ValueError):
+        return b""                              # reported by check_enc_dir
 
 
 def _flat(xs):
@@ -243,12 +284,17 @@ def check_stamps(root: Path, cat: dict | None) -> list[str]:
     return errs
 
 
-def main(root: Path) -> int:
+def main(root: Path, sizes: bool = True) -> int:
+    """sizes=False: between the writing of the two layers of one build, when the second folder is still the old one."""
     errs, cat = [], None
     for f in root.rglob("*"):
         if not f.is_file():
             continue
         rel = f.relative_to(root)
+        if rel.name == ".DS_Store":              # Finder on a Mac; in .gitignore, so it is never published
+            continue
+        if not any(p.fullmatch(rel.as_posix()) for p in ALLOWED):
+            errs.append(f"{rel}: not on the list of files the site may hold (ALLOWED)")
         if f.stat().st_size > MAX_BYTES:
             errs.append(f"{rel}: larger than {MAX_BYTES / 1e6:.0f} MB")
         dl = rel.parts[:2] == ("data", "download")
@@ -257,6 +303,8 @@ def main(root: Path) -> int:
         if f.suffix in {".parquet", ".csv", ".fits", ".npy", ".npz", ".pkl"} and not (dl and rel.name == "catalog.csv"):
             errs.append(f"{rel}: raw data file type not allowed in the public site")
         if rel.parts[0] != "data":
+            if DP2_ID.search(f.read_text(errors="ignore")):
+                errs.append(f"{rel}: contains a DP2-catalog-like diaObjectId")
             continue
         if f.suffix == ".gz":
             try:
@@ -291,7 +339,7 @@ def main(root: Path) -> int:
                 HP.validate_public(json.loads(txt[txt.index("(")+1:txt.rindex(")")]))
             except (ValueError, TypeError, KeyError) as error:
                 errs.append(f"{rel}: invalid aggregate-only host photo-z summary ({error})")
-    errs += check_enc_dir(root)
+    errs += check_enc_dir(root) + check_enc_dir(root, GROUP_DIR) + check_two_layers(root, sizes)
     errs += check_hosts(root, cat)
     errs += check_stamps(root, cat)
     for e in errs:

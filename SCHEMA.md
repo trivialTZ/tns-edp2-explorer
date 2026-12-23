@@ -42,6 +42,7 @@ Files:
 | `cache/norm/tns.parquet` | tns | `build/fetch_tns_phot.py` |
 | `cache/norm/lsst_alert.parquet` | lsst_alert, lsst_alert_fp | `build/fetch_alerts.py` |
 | `PRIVATE/norm/edp2.parquet` | edp2_dia, edp2_fp | `build/fetch_edp2.py` |
+| `PRIVATE/norm/broken_scale.parquet` | points to leave out: flux scale broken at the object (`name, band, mjd`) | optional; `assemble.drop_broken` |
 
 Side tables that feed catalog columns:
 
@@ -329,8 +330,8 @@ catalog  {"v":1,
                    "rows":[[...], ...]},          // optional: rows with no public row (DP2 SALT list below)
           "salt":{n, tiers, nested, in_catalogue, dp2_only, tns_outside, new_fits, mi621, hosts, xshard_base},
           "followup":{n, levels, classes, by_cls, by_level, n_samples, by_status, n_hubble, n_hubble_public, by_old, by_origin, by_fit,
-                      by_img, n_new, n_specz, n_specz_public, n_specz_private, n_specz_samples, n_zalt, n_fixed_private, n_on_tns, n_new_tns,
-                      n_new_rows, n_with_fit, gallery, n_sptype, sptype_src, s_pass, s_sp_pass, source, date}}   // optional: sample list below
+                      by_img, n_new, n_specz, n_zalt, n_on_tns, n_new_tns, n_new_rows, n_with_fit, gallery, n_tmpl, n_anim, anim0, texts, s_pass, s_sp_pass,
+                      source, date, ... (all keys: dp2_followup.meta)}}   // optional: sample list below
 lc-NNN   {"2025abc": {"edp2_dia": LC, "edp2_fp": LC}, ...,  // LC as in section 2; {} if none
           "_hosts": {"2025xyz": "data:image/webp;base64,..."},   // optional: figures of encrypted-only host rows
           "_stamps": {"2025abc": "data:image/webp;base64,..."}}  // optional: DP2 deep-coadd stamps (edp2_stamp)
@@ -370,7 +371,7 @@ DP2-derived, so it exists only in this encrypted layer and in the private build.
 layer is used only when the five files (`list`, `lc`, `model`, `overlap` parquet, `meta.json`) are there
 and the export's `README.md` reports a passed audit; otherwise the build is exactly as without it. It
 refuses untranslated text, `diaObjectId`s that are not 15-20-digit strings, unknown classes, origins or
-fits, a `specz_public` that disagrees with the "(not public)" label of `specz_src`, and a `meta.json`
+fits, a mark that disagrees with the label in `specz_src`, and a `meta.json`
 whose counts disagree with the list.
 
 - Placement: an event of the September list keeps that candidate's row. A new event goes on the TNS row
@@ -380,45 +381,87 @@ whose counts disagree with the list.
 - Columns (all rows of the list; null elsewhere): `edp2_fu` (class = `level-status` for gold, gold_R and wide, else
   the level: `gold-ok` ... `wide-hold`, `supplement`, `unselected`), `edp2_fu_lvl`, `edp2_fu_st` (ok, look, hold),
   `edp2_fu_hub` (Hubble set: gold, not on hold, spectroscopic host redshift), `edp2_fu_old` (class on the December 18 list),
-  `edp2_fu_orig` (list, extended, upgraded, research, deep, photoz, known_z, private_z, uniform), `edp2_fu_nid`,
+  `edp2_fu_orig` (how it was found, as text), `edp2_fu_nid`,
   `edp2_fu_id` (diaObjectId), `edp2_fu_fit` (`free`, or `specz` = redshift fixed at the spectroscopic z; null = no fit),
   `edp2_fu_zfree` (redshift of the free fit), `edp2_fu_zalt` (another redshift that fits about as well or better),
   `edp2_fu_s` / `edp2_fu_ssp` (typing score at free z, passes above 2.79; at the spectroscopic z, passes above 6.38),
-  `edp2_fu_cc` (best core-collapse alternative), `edp2_fu_img` (clean, nuclear, inconclusive), `edp2_fu_specz`,
-  `edp2_fu_szpub` (true = published catalogue or TNS; false = not public), `edp2_fu_szsrc` (source label;
-  every non-public label ends "(not public)"), `edp2_fu_sztier` (S1, S2, SN), `edp2_fu_pz`, `_pzlo`, `_pzhi`, `_pzsrc` (host
-  photo-z, 68% range, source), `edp2_fu_pre` (days with signal before peak: 0, 1, 2+), `edp2_fu_fail` (first gold rule not
+  `edp2_fu_cc` (best core-collapse alternative), `edp2_fu_img` (clean, nuclear, inconclusive, artifact), `edp2_fu_specz`,
+  `edp2_fu_szsrc` (label of its source), `edp2_fu_szmark` (text on its use, shown wherever the redshift is; null for most), `edp2_fu_sztier` (S1, S2, SN), `edp2_fu_pz`, `_pzlo`, `_pzhi`, `_pzsrc`, `_pzq` (host
+  photo-z, 68% range, source, quality: `screened` or `poor or not screened`), `edp2_fu_pre` (days with signal before peak: 0, 1, 2+), `edp2_fu_fail` (first gold rule not
   met), `edp2_fu_why` (reasons of the status), `edp2_fu_note`, `edp2_fu_nochk` (checks not made), `edp2_fu_recheck` and
   `edp2_fu_flags` (failed check and minor flags of the December 18 list), `edp2_fu_snr` (highest S/N near peak),
-  `edp2_fu_sptype` (type read from a non-public spectrum of the SN: `Ia (secure)`, `Ia (probable)`, `Ib/c (probable)`; shown
-  as "type from a spectrum" with the source label `followup.sptype_src`, which comes from the export's `meta.json`,
-  default "spectrum (not public)").
+  `edp2_fu_sptype` (type from a spectrum; its text is `followup.texts.sptype_note`),
+  `edp2_fu_hflag` (`host` or `no host found`), `_hra`, `_hdec`, `_hcat`, `_hconf`, `_hnote`, `_hr`, `_hrsrc` (host of the list: position, catalogue, confidence,
+  note, r magnitude and its source), `edp2_fu_tides` (tier among the TiDES additions), `edp2_fu_dmuerr` (error of `edp2_salt_dmu`), `edp2_fu_mb`, `_mberr`,
+  `edp2_fu_tmpl` (bands with a template without supernova light, e.g. `gri`; `build/dp2_extras.py`).
 - For list rows the SALT columns `edp2_salt_{z,zerr,t0,t0err,x1,x1err,c,cerr,x0,rchi2,dof,nights,nsig5,
   dmu,iac,mwebv}` hold the list's fit (all null when `edp2_fu_fit` is null); `edp2_salt` stays the
-  September tier (null for new events), `edp2_salt_alt` is null.
+  September tier (null for new events), `edp2_salt_alt` and `edp2_salt_iac` are null. For these rows `nights` = nightly points in the fit, `nsig5` = those
+  more than 5 sigma above the zero level, `dmu` = distance residual from the median of Gold; more than 0.5 mag and 3 sigma gives the status look.
 - Shard entries for list rows (TNS rows too): `edp2_night` = the nightly points that fit took as input,
   with note `n=<visits>; not used by the fit (outlier clip)` where its clip dropped the point, and
-  `edp2_salt` = that fit's model (absent when there is no fit).
+  `edp2_salt` = that fit's model (absent when there is no fit). Its `bl` is the zero level of the fit per band, `ble`
+  the 1-sigma error where the fit has one (fits at a fixed redshift), and `pre` the nights before the supernova.
+- Zero-level table (events of the three samples, `docs/object.js` `zeroRows`): zero level, its share of the highest model
+  flux of the band, nightly points the fit used, and how many of them come before the supernova. "Before" = earlier than
+  20 rest-frame days before peak, `mjd < t0 - 20 (1 + z)` with t0 and z of the shown fit; the SALT3 model is zero there.
+  With none, the zero level rests on the fit alone. A negative value means supernova light in the DP2 template.
+- Templates without supernova light (`build/dp2_extras.py`; input `PRIVATE/dp2_templates/` or `TNSX_TEMPLATES_DIR`, used
+  only with a passed audit): shard key `_templates`, `{row name: {band: {im, n, w, f, e, s}}}`. `im` = DP2 template, own
+  template and DP2 minus own side by side (30", WebP data URI), all at the common PSF of FWHM `s` [arcsec] and with one
+  stretch; `n` = DP2 visits before the supernova in the own template, `w` = weight of the heaviest one; `f`, `e` =
+  supernova light left in the DP2 template and its error [nJy].
+  Further folders in the same format can follow (`TNSX_TEMPLATES_MORE`, default the batch in the campaign folder); each is
+  used once its audit has passed.
+- Animations (`build/dp2_anim.py`, `docs/anim.js`; input `PRIVATE/dp2_anim/` or `TNSX_ANIM_DIR`): extra shards after the
+  gallery's, 24 events each in gallery order, with one key `_anim`: `{row name: {im, b, t, n, w, o}}`. `im` = WebP strip of
+  120 px squares (0.2", north up; one grid, PSF width `w` [arcsec] and stretch): the DP2 template of band `b`, one square
+  per night `t` [MJD] with `n` visits, and with `o` = 1 the template without supernova light. Only real nights; `t` is empty
+  when fewer than four were good. Both layers have the same images; the days from peak are computed in the browser from the
+  fit the layer shows. Column `edp2_fu_anim` counts these shards from 0, `followup.anim0` is the shard number of the first,
+  `followup.n_anim` the number of animated events. The GIF of an object page is made in the browser (`docs/gif.js`).
+- Host of a sample event: the page shows the host of the list and nothing else as its host. The automatic search (`hosts`) may hold another galaxy; the team layer
+  shows it below, closed and labelled, the group layer does not have it (rows of the public table are hidden in the browser).
+- Wording: the sample section of About, class and tier labels and the texts on marked redshifts come with the export (`texts.json`) as `followup.texts`; the public
+  code has none of them. `label_end` in that file is the ending of source labels that need a mark, and stays in the build.
+- A TNS name of a list event with a row of its own is in `edp2_salt_tns`, in the search, and as an address (`#/object/<TNS name>`).
 - Home gallery (`build/dp2_followup.py` `gallery_shards`, `docs/samples.js`): extra shards after the last one that
   holds rows carry no objects but one key, `_gallery`: `{row name: {t0, dt, p, m, im}}`. `t0` = MJD of the first
   model night, `m` = `{band: [model flux every dt days]}`, `p` = `{band: [[days after t0, flux, error, used 1|0]]}`
   for nights within 15 d of the model, both in nJy with the fit's per-band baseline removed and rounded to 2-3
   significant digits; `im` = the DP2 stamp as a WebP data URI. `followup.gallery` = `{level: [shard numbers]}`
   (10000 + NNN). A row without a fit has only `im`.
-- Non-public redshifts: the owner allows them in the team layer. Object pages always show them with their
-  label and "not public, do not redistribute". `docs/app.js` `K.FU_PRIVATE_Z_IN_TABLES` (one constant;
-  `true`, the owner's choice of 2026-12-18) decides tables: when false, Explore columns, the SALT-z filter and histogram, redshift
-  sorting and the CSV export show "on page" for a non-public `edp2_fu_specz` and for the SALT z of a fit
-  fixed at one (`edp2_fu_fit` = `specz`), and leave those rows out of the histogram; when true they
-  appear like any other value.
-- URL parameters (Explore): `fu=<class>` (repeatable; `fu=__none__` = not on the list), `fuhub=1|0`,
+- Source labels: object pages show a redshift with the label of its source and any condition on its use.
+- URL parameters (Explore): `fu=<class>` (repeatable; `fu=__none__` = not on the list), `fuhub=1|0`, `futmpl=1|0`,
   `fuold=<December 18 class|new>`, `fuorig=<origin>`, `fus=<lo>..<hi>` (typing score), `sort=edp2_fu` (gold first) and `sort=edp2_fu_s`.
+
+### The group layer (`data/edp2g/`)
+
+`assemble.py --mode public --encrypt-edp2 --encrypt-group` also writes a second, reduced layer for a wider group of
+Rubin data-rights holders (`build/group_layer.py`). It has the same files and shapes as `data/edp2/` and the same
+site address and unlock button; the password decides which layer opens. It holds DP2 data and published data.
+
+- Crypto: password `TNSX_GROUP_PASSWORD` from the same `.env`, additional data `tnsx-edp2g/v1/<name>`, build state
+  `PRIVATE/crypto_state_group.json`, `--rotate-group` for a new key. The build refuses one password for both layers and
+  checks that the password of one does not open the other. `check_public.py` applies the rules of `data/edp2/` to the
+  folder and refuses a salt or a file that both folders share. Without `--encrypt-group` the folder is deleted.
+- Samples: an export of its own, `PRIVATE/dp2_samples_v5_group/` (or `TNSX_FOLLOWUP_GROUP_DIR`), with its own fits, light
+  curves, status and counts. `TNSX_GROUP_LEVELS` (default `gold,gold_R,wide`) chooses the samples; the others leave no
+  trace, and the front end adapts its texts to one sample. Other rows carry no sample information. Columns:
+  `dp2_followup.GROUP_COLS`; counts: `dp2_followup.GROUP_META_OUT`.
+- Hosts of encrypted-only rows: identification, photometry and published redshifts, no SED fits. Sample events have
+  no row and no figure here. There is no `host_photoz`, and the menu item Host redshifts is hidden. September list: without `edp2_salt_mi`.
+- `group_layer.restrict()` works from lists of what is allowed, so a new column of the team layer stays out until it is
+  added there. It stops the build on unknown sources and on wording that matches `PRIVATE/dp2_samples_v5_group/refused_words.txt`.
+- File sizes: the shard of a public shard number is padded to the same size in both layers (`crypto_layer.common_sizes`; `check_public.py` refuses a difference).
+- Public catalogue: `meta.group_access` = true makes the dialog try both layers. After unlocking, `meta.group` = true.
+  The front end otherwise follows the data: a filter, fact or sentence whose column or count is missing is not shown.
 
 The site merges the encrypted `hosts` rows into the host columns by name. Rows
 that only the encrypted table has are marked "team access" on their cards.
 
 Browser side: the derived key's raw bytes are stored with the salt as
-`{"v":1,"salt":B64,"key":B64}` under `tnsx-team-key` in `sessionStorage`
+`{"v":1,"salt":B64,"key":B64}` (plus `"layer":"edp2g"` for a group key) under `tnsx-team-key` in `sessionStorage`
 (default) or `localStorage` ("Remember on this device"). At boot, a stored key
 whose salt equals `keyinfo.salt` must decrypt the check blob and `catalog`
 before the catalogue is initialised. The columns are then merged by name,

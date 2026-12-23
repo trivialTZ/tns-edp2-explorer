@@ -19,6 +19,8 @@
     TICK_RADIUS_DEG: 1.75,    // pointing ticks: visit centre within this radius
     DEFAULT_MATCH_R: 2.0,     // arcsec, common.MATCH_RADIUS_AS
     SHARD_SIZE: 100,
+    ANIM_KEY: '_anim',      // shard key of the animations (build/dp2_anim.py)
+    TMPL_KEY: '_templates',  // shard key of the supernova-free templates (build/dp2_extras.py)
     GALLERY_KEY: '_gallery',  // team-only shards that hold the Home gallery instead of objects (build/dp2_followup.py gallery_shards)
     XSHARD_BASE: 10000,       // shard >= this: a team-only row (DP2 SALT candidate), data/edp2/xNNN.js only (build/dp2_salt.py)
     MJD_UNIX: 40587,          // MJD of 1970-01-01
@@ -63,37 +65,26 @@
     // samples a status: gold-ok, gold-look, gold-hold ... wide-hold, supplement, unselected.
     FU_LEVELS: ['gold', 'gold_R', 'wide', 'supplement', 'unselected'],
     FU_SAMPLES: ['gold', 'gold_R', 'wide'],
-    FU_STATUS: { ok: 'No check raised a flag. The light-curve redshift can still be wrong.', look: 'Something to check before use (see the reason on its page).',
-      hold: 'On hold: evidence against a normal SN Ia, or a known star, variable or quasar at the position.' },
+    FU_STATUS: { ok: 'No flag on the light curve, its redshift or its brightness. The light-curve redshift can still be wrong.', look: 'Check first; the reason is on its page.',
+      hold: 'Evidence against a normal SN Ia, or a known star, variable or quasar at or next to the position.' },
     FU_LEVEL_LABEL: { gold: 'Gold', gold_R: 'Gold-R', wide: 'Wide', supplement: 'Supplement', unselected: 'Not selected' },
-    FU_LEVEL_SUB: { gold: 'gold light curve, typing passed', gold_R: 'gold, except for a short rise before peak', wide: 'silver or extended light curve, typing passed',
+    FU_LEVEL_SUB: { gold: 'strict light curve, typing passes', gold_R: 'as Gold, fewer than 2 days before peak', wide: 'looser light-curve rules, typing passes',
       supplement: 'added at a known redshift or by a targeted search', unselected: 'on the earlier list, in none of the samples' },
     FU_LEVEL_DESC: {
-      gold: 'A gold light curve, and the typing passes. For the main sample leave out the events on hold.',
-      gold_R: 'Meets every gold rule but one: signal on fewer than two days before peak. Peak time, x1 and c are less certain, most of all with no signal before peak.',
-      wide: 'Meets the silver or the extended light-curve rules, and the typing passes. The errors on x1 and c are larger than in Gold.',
+      gold: 'Strict light curve, and the typing passes.',
+      gold_R: 'As Gold, but with a signal on fewer than 2 days before peak. Peak time, x1 and c are less certain.',
+      wide: 'Looser light-curve rules, and the typing passes. The errors on x1 and c are larger than in Gold.',
       supplement: 'Added at a known redshift, by a spectrum or by a targeted search. Not part of a uniform sample, so it has no status.',
-      unselected: 'On the list of December 18, but in none of the samples after the uniform refit. Its page gives the first gold rule it misses. No status.' },
-    // Classes of the list of December 18, which these samples replace
-    FU_OLD: { P1a: 'top priority', P1b: 'top priority, minor concern', P1u: 'top priority, upgraded to gold', NP1b: 'top priority, new event',
-      P2: 'recheck first', NP2: 'recheck first, new event', P3: 'silver reserve', NP3: 'silver reserve, new event', P4: 'extended reserve', NP4: 'extended reserve, new event',
-      hold: 'not recommended', Nhold: 'not recommended, new event' },
-    FU_ORIGIN: { list: 'September list', extended: 'September list, extended reserve', upgraded: 'September list, upgraded to gold',
-      research: 'v11 re-search of DP2', deep: 'Deep-field search for faint events', photoz: 'Re-search with a host photo-z prior',
-      known_z: 'Re-search at a known redshift', private_z: 'Re-search at redshifts that are not public', uniform: 'Uniform refit, not on the December 18 list' },
+      unselected: 'On the earlier list, but in none of the samples after the uniform refit. Its page gives the first gold rule it misses. No status.' },
+    FU_HUB: 'Gold, not on hold, with a spectroscopic redshift of the host of quality S1 or S2',      // the Hubble set
     FU_FIT: { free: 'uniform refit, free redshift', specz: 'uniform refit, redshift fixed at the spectroscopic redshift' },
     FU_IMG: { clean: ['Clean', 'no problem seen in the DP2 images'], nuclear: ['Near the host nucleus', 'a hint only: about one real supernova in six gets this flag too'],
-      inconclusive: ['Inconclusive', 'usually too faint to test, not a pass'] },
+      inconclusive: ['Inconclusive', 'usually too faint to test, not a pass'], artifact: ['Artifact', 'no point source at this position in the difference images'] },
     FU_FLAG: { noise_scale_unavailable: 'too few nights away from the event to measure the noise scale', peak_fit_only: 'the peak is set by the fit, not by nights near peak',
       native_coincidence_review: 'a DP2 coadd object within 0.3″ (it can be the supernova’s own light)', psf_coincident_faint: 'a faint point source within 0.5″ in Legacy Surveys',
       large_offset: 'far from the chosen host (d_DLR > 4)', few_bands_peak: 'fewer than three bands detected near peak', variable_weak: 'a weak sign of variability away from the event',
       peak_in_gap: 'the peak falls in a gap in the light curve', presn_point_source: 'a point source at this position before the event' },
     FU_SZ_TIER: { S1: 'secure redshift', S2: 'lower-resolution or lower-grade spectrum', SN: 'redshift from the supernova spectrum' },
-    // ONE display switch for non-public spectroscopic redshifts (team layer only). false: tables, filters, sorting and
-    // CSV exports show a marker instead of a non-public spec-z and of the SALT z of a fit fixed at one, and leave those
-    // rows out of redshift histograms; object pages always show the values. true: they appear everywhere like any other.
-    // true is the owner's choice of 2026-12-18; false still works (build/test_followup_ui.js tests both).
-    FU_PRIVATE_Z_IN_TABLES: true,
     // Classifier calls (build/classifiers.py): I Ia, S SN other than Ia, N SN (subtype not given), O not SN, n not Ia.
     CALL_LABEL: { I: 'SN Ia', S: 'SN, not Ia', N: 'SN', O: 'not SN', n: 'not Ia' },
     RF_LABEL: { rubin: 'Discovered in Rubin data', earlier: 'Rubin alert before TNS discovery', later: 'Rubin alert after TNS discovery',
@@ -504,6 +495,17 @@
     if (p.length > 2 || K.FU_LEVELS.indexOf(l) < 0) return null;
     return (K.FU_SAMPLES.indexOf(l) >= 0 ? s in K.FU_STATUS : s === undefined) ? { level: l, status: s || null } : null;
   }
+  // The layer may hold one sample only, and no event on hold (build/group_layer.py): then the texts say so.
+  X.oneSample = function () { return ((S.meta.followup || {}).levels || []).length === 1; };
+  X.fitSampleText = function () {
+    var m = S.meta.followup, cl = m && Array.isArray(m.classes) ? m.classes : null;
+    if (!cl) return;
+    if (cl.indexOf('gold-hold') >= 0) K.FU_LEVEL_DESC.gold += ' For the main sample leave out the events on hold.';
+    else K.FU_HUB = K.FU_HUB.replace(', not on hold', '');
+    if (!cl.some(function (c) { return /-hold$/.test(c); })) delete K.FU_STATUS.hold;
+  };
+  // Wording that comes with the encrypted data (followup.texts, build/dp2_followup.py): the public code has no copy of it.
+  X.txt = function (k) { return (((S.meta.followup || {}).texts || {})[k]) || ''; };
   X.fuLevel = function (cls) { var p = fuSplit(cls); return p && p.level; };
   X.fuStatus = function (cls) { var p = fuSplit(cls); return p && p.status; };
   X.fuName = function (cls) { var p = fuSplit(cls); return p ? K.FU_LEVEL_LABEL[p.level] + (p.status ? ' · ' + p.status : '') : String(cls || ''); };
@@ -512,13 +514,9 @@
     var p = fuSplit(cls);
     return p ? K.FU_LEVELS.indexOf(p.level) * 10 + (p.status ? Object.keys(K.FU_STATUS).indexOf(p.status) : 0) : null;
   };
-  // Non-public spectroscopic redshift of a list row, and whether tables must hide it (K.FU_PRIVATE_Z_IN_TABLES).
-  X.fuZPrivate = function (i) { return U.has('edp2_fu_szpub') && U.V(i, 'edp2_fu_szpub') === false; };
-  X.hideSpecz = function (i) { return !K.FU_PRIVATE_Z_IN_TABLES && X.fuZPrivate(i); };
-  X.hideSaltZ = function (i) { return X.hideSpecz(i) && U.V(i, 'edp2_fu_fit') === 'specz'; };
-  X.Z_MARK = '<span class="zmark" title="Not public: shown on the object page only">on page</span>';
-  // Source label of a type read from a spectrum of the SN (edp2_fu_sptype): it comes with the encrypted data
-  X.fuSptypeSrc = function () { return (S.meta.followup || {}).sptype_src || 'spectrum (not public)'; };
+  // A text on the use of a redshift, where the list gives one (shown wherever the redshift is).
+  X.fuZMark = function (i) { return U.has('edp2_fu_szmark') ? U.V(i, 'edp2_fu_szmark') : null; };
+  X.isSample = function (i) { return K.FU_SAMPLES.indexOf(X.fuLevel(X.fuClass(i))) >= 0; };
   X.shardOf = function (i) { var s = U.V(i, 'shard'); return U.isNum(s) ? s : Math.floor(i / K.SHARD_SIZE); };
   X.ensurePlotly = function () {
     if (window.Plotly) return Promise.resolve(window.Plotly);
@@ -583,9 +581,11 @@
     S.N = S.rows.length;
     S.cols.forEach(function (c, j) { S.C[c] = j; });
     S.isPrivate = S.meta.mode === 'private';
+    X.fitSampleText();
     S.matchR = U.isNum(S.meta.match_radius_arcsec) ? S.meta.match_radius_arcsec : K.DEFAULT_MATCH_R;
     S.srcKeys = Object.keys(S.meta.sources || {}).filter(function (k) { return U.has('n_' + k); });
     var jn = S.C.name, ji = S.C.internal, ja = S.C.alert_ids, je = S.isPrivate ? S.C.edp2_id : undefined;
+    var jt0 = S.isPrivate ? S.C.edp2_salt_tns : undefined, alias = [];
     for (var i = 0; i < S.N; i++) {
       var r = S.rows[i], name = String(r[jn]);
       S.byName.set(name, i);
@@ -593,6 +593,8 @@
       var internal = ji === undefined ? '' : String(r[ji] || '');
       S.search[i] = '|' + name.toLowerCase() + '|' + internal.toLowerCase().replace(/\s+/g, '').split(',').join('|') + '|';
       S.nameKey[i] = U.tnsNameKey(name);
+      var tn = jt0 === undefined || r[jt0] == null ? '' : String(r[jt0]).toLowerCase().replace(/^(sn|at)\s*/, '');      // TNS name of a DP2 candidate with a row of its own
+      if (tn && tn !== name.toLowerCase()) { S.search[i] += tn + '|'; alias.push([tn, i]); }
       // Rubin IDs: matched by exact value or digit prefix only (X.ridMatches), never by substring.
       var ids = [];
       if (ja !== undefined) String(r[ja] == null ? '' : r[ja]).split(',').forEach(function (x) { x = x.trim(); if (/^\d+$/.test(x)) ids.push({ id: x, kind: 'alert' }); });
@@ -600,6 +602,7 @@
       S.rids[i] = ids;
       for (var k = 0; k < ids.length; k++) if (!S.byRid.has(ids[k].id)) S.byRid.set(ids[k].id, i);
     }
+    alias.forEach(function (a) { if (!S.byName.has(a[0])) S.byName.set(a[0], a[1]); });      // #/object/<TNS name> opens it, unless the name has a row
     // totals used by Home and About
     var pts = 0;
     Object.keys(S.meta.sources || {}).forEach(function (k) { pts += S.meta.sources[k].n_points || 0; });
@@ -621,9 +624,11 @@
       b.hidden = false;
     }
     if (X.hasSamples && X.hasSamples()) {                        // Home shows the DP2 samples; the TNS catalogue gets its own page
-      U.$all('.nav a[data-nav="home"]').forEach(function (a) { a.textContent = 'Samples'; });
+      U.$all('.nav a[data-nav="home"]').forEach(function (a) { a.textContent = X.oneSample() ? 'DP2 sample' : 'Samples'; });
       U.$all('.nav a[data-nav="tns"]').forEach(function (a) { a.hidden = false; });
+      document.documentElement.classList.add('has-samples');
     }
+    if (S.meta.group) U.$all('.nav a[data-nav="host-photoz"]').forEach(function (a) { a.hidden = true; });      // the samples have their own hosts and photo-z
     if (S.meta.fixture) {
       var mb = document.getElementById('mode-badge');
       mb.textContent = 'Synthetic fixture';
@@ -632,7 +637,7 @@
     var built = U.fmtBuilt(S.meta.built);
     document.getElementById('footer-built').textContent = 'TNS × EDP2 Explorer · ' + U.fint(S.nTns) + ' TNS transients' +
       (S.nDp2Only ? ' + ' + U.fint(S.nDp2Only) + (S.meta.followup ? ' DP2 candidates' : ' DP2 SALT candidates') : '') + ' · ' +
-      (S.meta.team ? 'team access unlocked' : S.isPrivate ? 'private build' : 'public build') + (built ? ' · built ' + built : '');
+      (S.meta.team ? 'team access unlocked' : S.isPrivate ? 'private build' : 'public build') + ((S.meta.followup || {}).date ? ' · DP2 samples of ' + S.meta.followup.date : '') + (built ? ' · public data built ' + built : '');
   }
 
   // ------------------------------------------------------------------ theme
@@ -695,6 +700,7 @@
     else if (h.indexOf('#/host-photoz') === 0) name = 'host-photoz';
     var prev = S.view;
     S.view = name;
+    if (X.anim && prev === 'object') X.anim.leave();
     document.documentElement.setAttribute('data-route', name);
     ['home', 'tns', 'explore', 'object', 'about', 'data', 'classifiers', 'host-photoz'].forEach(function (k) { var v = document.getElementById('view-' + k); if (v) v.hidden = k !== name; });
     U.$all('.nav a').forEach(function (a) {
@@ -774,6 +780,7 @@
     if (it.kind === 'obj') {
       var i = it.i, name = String(U.V(i, 'name')), type = U.V(i, 'type');
       var internal = String(U.V(i, 'internal') || '').split(',').map(function (s) { return s.trim(); }).filter(Boolean);
+      var ali = X.isDp2Only(i) && U.has('edp2_salt_tns') && U.V(i, 'edp2_salt_tns'); if (ali) internal = [String(ali)];      // the TNS name of a DP2 candidate
       var hitInt = internal.filter(function (s) { return s.toLowerCase().replace(/\s+/g, '').indexOf(q) >= 0; });
       return '<li' + attrs + '><span class="s-name"><span class="pfx">' + U.esc(U.V(i, 'prefix') || '') + '</span> ' + hl(name, q) + '</span>' +
         '<span class="s-meta">' + (type ? U.esc(type) + ' · ' : '') + U.esc(U.niceDate(U.V(i, 'disc_mjd'))) + '</span>' +

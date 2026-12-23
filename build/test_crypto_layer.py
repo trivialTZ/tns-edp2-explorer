@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import contextlib
 import io
+import json
 import os
 import sys
 import tempfile
@@ -149,6 +150,56 @@ class Layer(unittest.TestCase):
         self.assertNotIn(b"735000000000000001", (self.enc / "x000.js").read_bytes())
         with self.assertRaises(CL.LayerError):
             CL.write_layer(self.site / "data", PW, self.catalog, self.shards, 3, set(), state_file=self.state, xshards={1: {}})
+
+    # ---- the group layer beside the team layer
+    def build_group(self, password="another throwaway password", state=None):
+        cat = {**self.catalog, "names": ["2025a"], "rows": [[0.1]]}
+        with contextlib.redirect_stdout(io.StringIO()):
+            return CL.write_layer(self.site / "data", password, cat, self.shards, 3, set(), layer=CL.GROUP,
+                                  state_file=state or self.state.with_name("crypto_state_group.json"))[1]
+
+    def test_two_layers_with_two_passwords(self):
+        self.build()
+        before = self.files()
+        self.assertEqual(self.build_group()["key"], "new")
+        self.assertEqual(self.files(), before)                                 # the team files are not touched
+        g = self.site / "data" / "edp2g"
+        gpw = "another throwaway password"
+        self.assertEqual([CL.opens(d, pw, layer) for d, layer in ((self.enc, CL.TEAM), (g, CL.GROUP)) for pw in (PW, gpw, "wrong password")],
+                         [True, False, False, False, True, False])
+        self.assertFalse(CL.opens(self.enc, gpw, CL.GROUP) or CL.opens(g, PW, CL.TEAM))
+        key = CL.derive_key(gpw, CP.parse_keyinfo((self.enc / "keyinfo.js").read_text())["salt"])
+        for f in self.enc.glob("*.js"):                                        # not one team file opens with the group password
+            if f.name != "keyinfo.js":
+                for layer in CL.LAYERS:
+                    with self.assertRaises(CL.InvalidTag):
+                        CL.unseal(key, *CP.parse_enc(f.read_text()), layer)
+        self.assertEqual((self.build_group()["key"], self.build()["key"]), ("kept", "kept"))      # both stable side by side
+        self.assertEqual(self.files(), before)
+
+    def test_common_sizes(self):
+        """The shards of the two layers get the size of the larger one, and still hold the same data."""
+        small, large = {0: {}, 1: {"a": 1}}, {0: {"b": "x" * 9000}, 1: {"a": 1}}
+        n = CL.common_sizes(small, large, 2)
+        self.assertEqual(n, {0: 3 * 4096, 1: 4096})
+        for d in (small, large):
+            for sh in (0, 1):
+                p = CL.pad_json(d[sh], n[sh])
+                self.assertEqual((len(p), json.loads(p)), (n[sh], d[sh]))
+
+    def test_one_password_for_both_layers_is_refused(self):
+        with self.assertRaises(CL.LayerError) as e:
+            CL.check_distinct("Pass\u00e9 word long enough", "Passe\u0301 word long enough")      # the same after NFC
+        self.assertNotIn("word long", str(e.exception))
+        self.build()
+        with self.assertRaises(CL.LayerError):
+            self.build_group(password=PW)
+        self.assertFalse((self.site / "data" / "edp2g").exists())
+
+    def test_state_files_of_the_layers_differ(self):
+        for site in (CL.C.SITE, self.site):
+            self.assertNotEqual(CL.state_path(site), CL.state_path(site, CL.GROUP))
+        self.assertEqual((CL.state_path(CL.C.SITE).name, CL.state_path(CL.C.SITE, CL.GROUP).name), ("crypto_state.json", "crypto_state_group.json"))
 
     def test_state_is_private(self):
         self.build()

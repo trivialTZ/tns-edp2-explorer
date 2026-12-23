@@ -29,6 +29,7 @@
     var H = S.meta.hosts || {}, n = 0;
     for (var i = 0; i < S.N; i++) if (U.V(i, 'host_status') != null) n++;
     return '<h2>Host galaxies</h2>' +
+      (S.meta.followup ? '<p>This section is about transients outside the DP2 samples; the hosts of the ' + U.fint(S.meta.followup.n_samples) + ' sample events are described above.</p>' : '') +
       '<p><span class="pill diag">Diagnostic — not for science use</span></p>' +
       '<p>' + U.fint(n) + ' transients here have a host-galaxy card. It comes from an independent pipeline that uses only public catalogues and imaging: ' +
       'Legacy Surveys DR10 for most objects, with Pan-STARRS1 DR2. It uses no TITAN code or products. Association weights are uncalibrated heuristics, and the fits depend on the model, ' +
@@ -46,7 +47,7 @@
       '<li><strong>SED fits.</strong> Bagpipes with a delayed-τ star-formation history, Calzetti dust with free A_V, nebular emission and free metallicity, at a fixed redshift, on Pan-STARRS1 grizy aperture photometry or Legacy grz plus unWISE W1/W2 fluxes. ' +
       'A fit that fails the numerical checks (sampler target, residuals, posteriors piled at a prior edge) is withheld. The card shows the median and 16–84% range.</li>' +
       '<li><strong>What is public.</strong> Only hosts of the SN Ia list, spectroscopically classified SNe Ia with a TNS redshift, are public: that selection uses public TNS data only. ' +
-      'The pipeline also covers a second list selected with proprietary Rubin DP2 detections, so those hosts appear only with team access.' +
+      'The pipeline also covers a second list selected with proprietary Rubin DP2 detections, so those hosts appear only with team access' + (S.meta.group ? ', here without SED fits' : '') + '.' +
       (H.fits_withheld && !S.isPrivate ? ' While the host run is still going, public fit results show as pending until every public object is done.' : '') + '</li></ul>' +
       '<p class="note">Figures use public imaging only: Legacy Surveys DR10 colour cutouts, or Pan-STARRS1 DR1 (via CDS hips2fits) or DSS2 colour where DR10 has no pixels. No Rubin pixels are used.</p>';
   }
@@ -63,8 +64,8 @@
     var span = U.isNum(S.discMin) ? U.monthYear(S.discMin) + ' and ' + U.monthYear(S.discMax) : 'the survey period';
     var built = U.fmtBuilt(M.built);
     document.getElementById('view-about').innerHTML = '<article class="wrap"><div class="prose">' +
-      '<p class="eyebrow">About</p><h1>' + (X.hasSamples() ? 'DP2 supernova samples and the TNS catalogue' : 'A lightcurve browser for the Rubin EDP2 footprint') + '</h1>' +
-      '<p class="lede">' + (X.hasSamples() ? '<a href="#/">Samples</a> shows our Type Ia supernova samples from Rubin DP2. The <a href="#/tns">TNS catalogue</a> gathers the ' :
+      '<p class="eyebrow">About</p><h1>' + (X.hasSamples() ? 'DP2 supernova sample' + (X.oneSample() ? '' : 's') + ' and the TNS catalogue' : 'A lightcurve browser for the Rubin EDP2 footprint') + '</h1>' +
+      '<p class="lede">' + (X.hasSamples() ? (X.oneSample() ? '<a href="#/">DP2 sample</a> shows our Type Ia supernova sample from Rubin DP2. The' : '<a href="#/">Samples</a> shows our Type Ia supernova samples from Rubin DP2. The') + ' <a href="#/tns">TNS catalogue</a> gathers the ' :
         'This site gathers the ') + U.fint(S.nTns) + ' transients reported to the Transient Name Server between ' + esc(span) +
       ' whose positions fall inside the Rubin EDP2 visit footprint, and overlays every lightcurve we could find for them.</p>' +
       '<p class="note">' + (M.team ? 'Public build with the team-access layer unlocked in this browser' : S.isPrivate ? 'Private build' : 'Public build') +
@@ -130,33 +131,13 @@
       '<li>Link-outs to <a href="https://www.wiserep.org/" target="_blank" rel="noopener">WISeREP</a> (Yaron &amp; Gal-Yam 2012, PASP 124, 668) and the <a href="https://www.legacysurvey.org/" target="_blank" rel="noopener">DESI Legacy Imaging Surveys</a> viewer. Charts use <a href="https://plotly.com/javascript/" target="_blank" rel="noopener">Plotly.js</a>; the browsing flow follows LSST DESC FASTDB.</li>' +
       '</ul><p>To cite the site and these sources, see <a href="#/data">Data &amp; citation</a>.</p></div></article>';
   }
-  // Team only: the DP2 supernova samples (build/dp2_followup.py). Every count comes from meta.followup.
+  // The DP2 supernova samples (build/dp2_followup.py): the text comes with the encrypted data.
   function fuAbout() {
-    var m = S.meta.followup;
-    if (!m || !m.by_level) return '';
-    var L = m.by_level, bc = m.by_cls || {}, n = function (v) { return U.fint(v || 0); };
-    var lvl = function (k) {
-      var st = K.FU_SAMPLES.indexOf(k) < 0 ? '' : '; ' + Object.keys(K.FU_STATUS).map(function (s) { return esc(s) + ' ' + n(bc[k + '-' + s]); }).join(', ');
-      return '<li><strong>' + esc(K.FU_LEVEL_LABEL[k]) + '</strong> (' + n(L[k]) + st + '). ' + esc(K.FU_LEVEL_DESC[k]) + '</li>';
-    };
-    return '<h2>DP2 supernova samples <span class="pill private" style="vertical-align:middle">team only</span></h2>' +
-      '<p>Two searches of the whole DP2 release, neither of which looks at redshifts, gave the candidates for the samples. All were then refitted the same way: bad exposures and streaks removed, one SALT3 code, one typing. ' +
-      'The sorting rules were written down before the results of this refit were read; the looser rule of Gold-R was proposed after looking at earlier fits. ' + n(m.n_samples) + ' events are in the three samples below, and ' + n(m.n - m.n_samples) + ' more are kept on the list. ' +
-      'This list replaces the follow-up priorities of December 18 (P1 to P4 and hold); each page still gives the earlier class.</p><ul>' + K.FU_LEVELS.map(lvl).join('') + '</ul>' +
-      '<p>Within a sample, <strong>ok</strong> means that no check raised a flag. <strong>look</strong> means something to check first: two fits disagree on the redshift, another redshift fits as well, neither model fits well, a serious light-curve flag, or many exposures removed. ' +
-      '<strong>hold</strong> means the typing fails at the spectroscopic redshift, a spectrum shows another type, or a known star, variable or quasar is at the position.</p>' +
-      '<p>The typing score S compares the SN Ia fit with fits of 48 core-collapse templates to the same points. It passes above ' + esc(m.s_pass) + ' (above ' + esc(m.s_sp_pass) + ' when the redshift is held at a spectroscopic value), a threshold fixed on simulations before the real results were read. ' +
-      'Those simulations contain no AGN, TDE or SLSN, and there is no overall purity or completeness for any sample. The Hubble residual on each SALT card is information only and was never used to select. ' +
-      'The image check’s “near the host nucleus” also flags about one real supernova in six, and “inconclusive” usually means too faint to test.</p>' +
-      '<p>A redshift from the light curve alone can be wrong even when the status is ok. ' + n(m.n_zalt) + ' sample events have another redshift that fits about as well or better, and their pages give it. ' +
-      'For a Hubble diagram use the <a href="#/samples/hubble">Hubble set</a>: ' + n(m.n_hubble) + ' gold events with a spectroscopic redshift of the host, fitted at that redshift (' + n(m.n_hubble_public) + ' of the redshifts are public).</p>' +
-      '<p>' + n(m.n_specz) + ' list events have a spectroscopic redshift: ' + n(m.n_specz_public) + ' from published catalogues or TNS' +
-      (m.n_specz_private ? ', and ' + n(m.n_specz_private) + ' that are not public. Those are marked “not public” on their pages and must not be passed on' +
-        (K.FU_PRIVATE_Z_IN_TABLES ? '' : '; tables, filters and CSV files here show “on page” in their place') : '') + '. ' +
-      n(m.n_on_tns) + ' events are TNS objects on this site and carry the sample on their own page; the others have DP2 pages. ' +
-      (m.n_sptype ? n(m.n_sptype) + (m.n_sptype === 1 ? ' list event also has' : ' list events also have') + ' a type read from a spectrum of the supernova that is not public; ' +
-        'its page shows it as “type from a spectrum”, not to be passed on. ' : '') +
-      'On a list event’s page the SALT numbers come from the uniform refit, at the spectroscopic redshift where there is one. The lightcurve shows that fit’s nightly input points; points its outlier clip dropped are drawn as ×.</p>';
+    var m = S.meta.followup, t = X.txt('about');
+    if (!m || !m.by_level || !t) return '';
+    var n = U.fint(m.n_tmpl || 0);
+    return '<h2>DP2 supernova sample' + (X.oneSample() ? '' : 's') + ' <span class="pill private" style="vertical-align:middle">team only</span></h2><div class="fu-about">' +
+      t.replace('{tmpl}', m.n_tmpl ? ' For <a href="#/explore?futmpl=1">' + n + ' events</a> we also built templates without supernova light, shown beside the DP2 template on their pages.' : '') + '</div>';
   }
   // Team only: the DP2 SALT list (build/dp2_salt.py).
   function saltAbout() {

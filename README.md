@@ -31,9 +31,10 @@ FASTDB's processing version.
   2026-12-18): levels and a status (not classifications), with a sample card on object pages, facets for sample, Hubble set,
   December 18 class, origin and typing score and columns in Explore (`#/explore?fu=gold-ok`; its default order lists the
   samples first) and a plain-English section in About.
-  Non-public spectroscopic redshifts appear on object pages; `K.FU_PRIVATE_Z_IN_TABLES` in `docs/app.js`
-  decides whether tables show them too (on since 2026-12-18; SCHEMA.md section 3). Types read from spectra of
-  the supernova that are not public are shown as "type from a spectrum".
+  Redshifts and types carry the label of their source (SCHEMA.md section 3). The page of a sample event gives the
+  zero level of the fit per band, and for a few events a template built from DP2 visits before the supernova
+  (`build/dp2_extras.py`). An animation of real DP2 nights (`build/dp2_anim.py`) plays on the page, with a GIF download,
+  and on the cards in view; a switch turns all of them off.
 - **Data**: `docs/data/download/` (catalogue, all public photometry, classifier outputs, MANIFEST.json),
   a Python example, and how to cite. `CITATION.cff` and `.zenodo.json` describe the repository for GitHub's
   "Cite this repository" and for Zenodo.
@@ -55,7 +56,7 @@ project), and the Fink ZTF API did not answer during the 2026-09-24 run, so Fink
 | Rubin alert cutouts, broker classifications, metaDEBASS scores, bulk downloads | yes | yes | yes |
 | EDP2 `DiaSource` and `ForcedSourceOnDiaObject` photometry, DP2 diaObjectIds and separations | **no** (ciphertext only) | yes, decrypted in the browser | yes |
 | DP2 deep-coadd image stamps | **no** (ciphertext only) | yes, decrypted in the browser | yes |
-| DP2 SALT candidates and the DP2 supernova samples (levels, typing scores, image check, spectroscopic redshifts incl. non-public ones) | **no** (ciphertext only) | yes, decrypted in the browser | yes |
+| DP2 SALT candidates and the DP2 supernova samples (levels, typing scores, image check, redshifts with their sources) | **no** (ciphertext only) | yes, decrypted in the browser | yes |
 
 Rubin DP2 catalog products are proprietary for Rubin data-rights holders under
 the [Rubin Data Policy](https://ls.st/rdo-013) (RDO-13, DPOL-506 and DPOL-516),
@@ -107,6 +108,15 @@ data-rights holders unlock in the browser with a shared team password.
   locked, the only trace of the layer is the button and a short note on the
   About page.
 
+### A second password for a wider group
+
+`assemble.py --mode public --encrypt-edp2 --encrypt-group` also writes `docs/data/edp2g/`, a reduced layer with a
+password of its own (`TNSX_GROUP_PASSWORD`). Address and unlock button are the same; the password decides which
+layer opens. It holds DP2 data and published data: the three samples with their fits, DP2 photometry, stamps, the
+September SALT list, hosts and catalogue photo-z. `build/group_layer.py` lists what may be in it (`TNSX_GROUP_LEVELS`
+chooses the samples), and SCHEMA.md section 3 has the details. The team layer does not change. Without `--encrypt-group` the folder is deleted. The layer adds about 80 MB to the site, and a rotation
+(`--rotate-group`) adds about 60 MB to git history.
+
 What this does and does not protect:
 
 - It is only as strong as the password. Anyone can download the ciphertext and
@@ -140,6 +150,7 @@ $PY build/fetch_edp2.py         # RSP TAP (dp2)   -> PRIVATE/norm/edp2*.parquet
 $PY build/assemble.py --mode public --encrypt-edp2   # -> docs/data/ (+ ciphertext in docs/data/edp2/; add --rotate for a new key)
 $PY build/assemble.py --mode private                 # -> PRIVATE/site/
 python3 build/check_public.py docs                   # and build/test_check_public.py for the guard itself
+# tests: build/test_*.py, and with node build/test_*.js (test_group_layer.py, test_team_unlock.js: the second layer)
 ```
 
 `build/refresh.sh` re-normalizes the TNS cache, runs both assemble steps (the

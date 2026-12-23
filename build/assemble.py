@@ -4,6 +4,7 @@
     python build/assemble.py --mode public                  # -> docs/data/ (committed, GitHub Pages)
     python build/assemble.py --mode public --encrypt-edp2   # + docs/data/edp2/ (ciphertext only)
     python build/assemble.py --mode public --encrypt-edp2 --rotate   # same, with a new salt/key
+    python build/assemble.py --mode public --encrypt-edp2 --encrypt-group   # + docs/data/edp2g/, the reduced group layer
     python build/assemble.py --mode private                 # -> PRIVATE/site/ (full copy, EDP2 included)
 
 Public mode refuses to emit private sources or columns in plaintext. Without
@@ -11,7 +12,8 @@ Public mode refuses to emit private sources or columns in plaintext. Without
 With --encrypt-edp2 it also reads the private EDP2 inputs and writes them only as
 AES-256-GCM ciphertext (build/crypto_layer.py, SCHEMA.md section 3), keyed by the
 TNSX_SITE_PASSWORD team password, then self-checks the result. The key and every
-unchanged file are kept while the password is unchanged; --rotate forces a new key. Private mode
+unchanged file are kept while the password is unchanged; --rotate forces a new key. --encrypt-group
+adds a second layer with its own password (TNSX_GROUP_PASSWORD) and less in it (build/group_layer.py). Private mode
 refuses to write inside this repo.
 """
 from __future__ import annotations
@@ -31,7 +33,10 @@ import pandas as pd
 
 import common as C
 import dp2_salt as D
+import dp2_anim as AN
+import dp2_extras as EX
 import dp2_followup as FU
+import group_layer as GL
 import hosts as H
 import stamps as ST
 import host_photoz as HP
@@ -40,6 +45,7 @@ PUBLIC_NORM_FILES = ["ztf.parquet", "tns.parquet", "lsst_alert.parquet"]
 SPEC_NORM = C.NORM / "tns_spec.parquet"                    # build/fetch_tns_spectra.py (public TNS spectra)
 EDP2_NORM = C.PRIVATE_NORM / "edp2.parquet"
 EDP2_OBJECTS = C.PRIVATE_NORM / "edp2_objects.parquet"
+EDP2_BROKEN = C.PRIVATE_NORM / "broken_scale.parquet"       # points whose flux scale is broken (name, band, mjd): never drawn
 EDP2_COADD = C.PRIVATE_NORM / "edp2_coadd.parquet"         # build/fetch_edp2_coadd.py
 EDP2_COLS = ["edp2_id", "edp2_sep", "edp2_ndia", "edp2_lead", "edp2_tc", "edp2_coadd", "edp2_coadd_bands", "edp2_stamp"]
 CODE_SUFFIXES = {".html", ".js", ".css", ".svg", ".png", ".ico", ".txt"}
@@ -170,6 +176,18 @@ def load_phot(mode: str, cat: pd.DataFrame) -> pd.DataFrame:
     return ph
 
 
+def drop_broken(ph: pd.DataFrame, path: Path | None = None) -> pd.DataFrame:
+    """Leave out the EDP2 points of visits whose flux scale is broken at the object: flux and error are both far too small there. Without the file nothing changes."""
+    p = path or EDP2_BROKEN
+    if not p.exists() or not ph["source"].astype(str).str.startswith("edp2").any():
+        return ph
+    b = pd.read_parquet(p)
+    bad = pd.MultiIndex.from_arrays([b["name"].astype(str), b["mjd"].round(4)])
+    m = ph["source"].isin(["edp2_dia", "edp2_fp"]) & pd.MultiIndex.from_arrays([ph["name"].astype(str), ph["mjd"].astype(float).round(4)]).isin(bad)
+    print(f"  left out {int(m.sum()):,} EDP2 points with a broken flux scale ({ph.loc[m, 'name'].nunique()} objects)")
+    return ph[~m]
+
+
 def read_phot(files: list[Path], cat: pd.DataFrame) -> pd.DataFrame:
     parts = []
     for f in files:
@@ -180,7 +198,7 @@ def read_phot(files: list[Path], cat: pd.DataFrame) -> pd.DataFrame:
             print(f"  (missing {f})")
     if not parts:
         return C.empty_norm()
-    ph = pd.concat(parts, ignore_index=True)
+    ph = drop_broken(pd.concat(parts, ignore_index=True))
     # Re-apply the epoch window (defence in depth) and keep catalog objects only.
     disc = cat.set_index("name")["disc_mjd"]
     d = ph["name"].map(disc)
@@ -278,7 +296,7 @@ def shard_payloads(ph: pd.DataFrame, cat: pd.DataFrame) -> dict[int, dict]:
     return out
 
 
-def edp2_layer(cat: pd.DataFrame, host_split=None) -> tuple[dict, dict[int, dict], set[str]]:
+def edp2_layer(cat: pd.DataFrame, host_split=None, group: bool = False) -> tuple[dict, dict[int, dict], set[str], dict[int, dict]]:
     """Plaintext of the encrypted team-access layer, aligned with the public catalogue.
 
     Returns (catalog payload, {shard: {name: {edp2_dia|edp2_fp: LC}}}, diaObjectIds for the
@@ -286,6 +304,7 @@ def edp2_layer(cat: pd.DataFrame, host_split=None) -> tuple[dict, dict[int, dict
     host_split = (public rows, encrypted-only rows, public images, fits_withheld) adds the
     encrypted-only host rows (and, while public fits are withheld, the public rows' full
     values) to the catalogue payload, and their figures as data URIs to the shards.
+    group = the reduced layer for a wider group: the public version of the sample list, then group_layer.restrict().
     """
     for f in (EDP2_NORM, EDP2_OBJECTS):
         if not f.exists():
@@ -301,7 +320,7 @@ def edp2_layer(cat: pd.DataFrame, host_split=None) -> tuple[dict, dict[int, dict
     sources = [s for s in C.PRIVATE_SOURCES if s in set(ph["source"])]
     add_source_columns(e, ph, sources)
     salt = D.load() if D.available() else None       # team-only list: DP2 SALT-pass candidates
-    fu = load_followup(salt, cat)                     # team-only: the DP2 sample list (build/dp2_followup.py)
+    fu = load_followup(salt, cat, group)              # team-only: the DP2 sample list (build/dp2_followup.py)
     if salt is not None:
         t = D.tns_columns(salt, e["name"])
         for c in D.SALT_COLS:
@@ -339,6 +358,7 @@ def edp2_layer(cat: pd.DataFrame, host_split=None) -> tuple[dict, dict[int, dict
     if host_split is not None:
         pub, priv, pub_imgs, withheld = host_split
         uris = {n: u for n in priv["name"] if (u := H.data_uri(n, C.PRIVATE_CACHE / "hosts_webp"))}
+        withheld = withheld and not group
         rows = pd.concat([priv, pub]) if withheld else priv
         payload["hosts"] = H.table(rows, {**{n: "shard" for n in uris}, **{n: "file" for n in pub_imgs}})
         shard_of = cat.set_index("name")["shard"]
@@ -348,7 +368,10 @@ def edp2_layer(cat: pd.DataFrame, host_split=None) -> tuple[dict, dict[int, dict
               + (f", plus the withheld fits of {len(pub)} public rows" if withheld else ""))
     have = set(host_split[0]["name"]) | set(host_split[1]["name"]) if host_split is not None else set()
     xshards = salt_layer(salt, cat, payload, shards, have, fu) if salt is not None else {}
-    HP.attach_to_payload(payload)
+    if not group:                                  # the candidate-galaxy tables are no part of the samples
+        HP.attach_to_payload(payload)
+    if group:
+        payload = GL.restrict(payload, shards, xshards)
     return payload, shards, ids, xshards
 
 
@@ -358,12 +381,16 @@ XCOLS = ["name", "prefix", "ra", "dec", "disc_mjd", "region", "shard", "edp2_id"
 
 def xcols(fu: dict | None) -> list[str]:
     """Columns of the DP2-only rows; the follow-up adds its edp2_fu* columns."""
-    return XCOLS + (FU.FU_COLS if fu is not None else [])
+    return XCOLS + (fu["cols"] if fu is not None else [])
 
 
-def load_followup(salt: dict | None, cat: pd.DataFrame) -> dict | None:
-    """The DP2 sample list (build/dp2_followup.py), or None: then the build is exactly as without it."""
-    ok, why = FU.status()
+def load_followup(salt: dict | None, cat: pd.DataFrame, group: bool = False) -> dict | None:
+    """The DP2 sample list (build/dp2_followup.py), or None: then the build is exactly as without it.
+    The group layer has a list of its own and is not built without it."""
+    d = FU.GROUP_DIR if group else FU.DIR
+    ok, why = FU.status(d)
+    if group and not (ok and salt is not None):
+        sys.exit(f"refusing --encrypt-group: {why if not ok else 'it needs the September list (PRIVATE/dp2_salt)'}")
     if not ok:
         if FU.DIR.exists():
             print(f"[followup] layer off: {why}")
@@ -371,7 +398,12 @@ def load_followup(salt: dict | None, cat: pd.DataFrame) -> dict | None:
     if salt is None:
         print("[followup] layer off: it needs the September list (PRIVATE/dp2_salt)")
         return None
-    return FU.load(salt, cat["name"])
+    F = FU.load(salt, cat["name"], d, group)
+    if EX.available():                              # errors of the zero levels, and the supernova-free templates (build/dp2_extras.py)
+        EX.add(F)
+    if AN.available():                              # animations (build/dp2_anim.py)
+        AN.add(F, FU.class_key)
+    return F
 
 
 def salt_parts(salt: dict, cat: pd.DataFrame, have: set[str], fu: dict | None = None) -> dict:
@@ -400,12 +432,18 @@ def salt_parts(salt: dict, cat: pd.DataFrame, have: set[str], fu: dict | None = 
     desc = D.SOURCE["edp2_night"]["desc"]
     if fu is not None:
         FU.apply_shards(fu, tns_sh, xsh, cat_shard, xf.set_index("name")["shard"])
+        if (n := EX.put_shards(fu, tns_sh, xsh, cat_shard, xf.set_index("name")["shard"], D.XSHARD_BASE)):
+            print(f"[followup] supernova-free templates of {n} events")
         rows = fu["L"]["row"]                                          # the Home gallery, in extra shards after the rows'
         st = {**dp2, **ST.dp2_images(rows[fu["L"]["on_tns"]])}
         gal, fu["gallery"] = FU.gallery_shards(fu, len(xsh), {n: st[n][0] for n in rows if n in st})
         print(f"[followup] gallery: {len(rows)} events in {len(gal)} extra shards, "
               f"{sum('im' in o for g in gal.values() for o in g[FU.GALLERY_KEY].values())} with a DP2 stamp")
         xsh.update(gal)
+        if fu.get("anim"):                                             # the animations, in shards of their own at the end
+            anim = AN.shards(fu, len(xsh), D.XSHARD_BASE)
+            print(f"[followup] animations: {len(fu['anim'])} events in {len(anim)} extra shards")
+            xsh.update(anim)
         for r in fu["L"][fu["L"]["on_tns"]].to_dict("records"):        # TNS rows now show the fit's nightly input too
             if r["diaObjectId"] in fu["nights"] and r["row"] in cat_shard.index:
                 n_obj, n_pts = n_obj + 1, n_pts + fu["nights"][r["diaObjectId"]][0]
@@ -457,8 +495,8 @@ def salt_layer(salt: dict, cat: pd.DataFrame, payload: dict, shards: dict[int, d
           f"{payload['salt']['in_catalogue']} on TNS rows, {len(xf)} rows of their own in {len(xsh)} extra shards; "
           f"{len(P['dp2'])} DP2 stamps, {n_h} host rows")
     if fu is not None:
-        payload["followup"] = FU.meta(fu)
-        followup_summary(payload["followup"], P)
+        payload["followup"] = FU.group_meta(fu) if fu["group"] else FU.meta(fu)
+        followup_summary(FU.meta(fu), P)
     return xsh
 
 
@@ -466,8 +504,8 @@ def followup_summary(m: dict, P: dict) -> None:
     new = P["xf"].iloc[P["n_sept"]:]
     print(f"[followup] {m['n']} list events {m['by_level']}; {m['n_on_tns']} on TNS rows ({m['n_new_tns']} of them new), "
           f"{m['n_new_rows']} new DP2 rows (shards {sorted(set(new['shard'] - D.XSHARD_BASE)) if len(new) else []}), "
-          f"{int(new['edp2_stamp'].notna().sum()) if len(new) else 0} of them with a DP2 stamp; spectroscopic z "
-          f"{m['n_specz_public']} public, {m['n_specz_private']} not public")
+          f"{int(new['edp2_stamp'].notna().sum()) if len(new) else 0} of them with a DP2 stamp; "
+          f"{m['n_specz']} with a spectroscopic z")
 
 
 def salt_private(salt: dict, cat: pd.DataFrame, cols: list[str], catalog: dict, meta: dict, data: Path,
@@ -484,7 +522,7 @@ def salt_private(salt: dict, cat: pd.DataFrame, cols: list[str], catalog: dict, 
         cat[c] = 0 if c.startswith("n_") else None
     if fu is not None:
         FU.apply_rows(fu, cat)
-    new = [c for c in D.SALT_COLS + ["n_edp2_night", "t0_edp2_night", "t1_edp2_night"] + (FU.FU_COLS if fu is not None else [])
+    new = [c for c in D.SALT_COLS + ["n_edp2_night", "t0_edp2_night", "t1_edp2_night"] + (fu["cols"] if fu is not None else [])
            if c not in cols]
     cols += new
     x = xf.reindex(columns=cols)
@@ -769,18 +807,29 @@ def main():
     ap.add_argument("--rotate", action="store_true",
                     help="with --encrypt-edp2: draw a new salt and re-encrypt every file. A changed "
                          "TNSX_SITE_PASSWORD does this automatically; --rotate forces it")
+    ap.add_argument("--encrypt-group", action="store_true",
+                    help="with --encrypt-edp2: also write the reduced group layer (build/group_layer.py) under data/edp2g/, "
+                         "keyed by TNSX_GROUP_PASSWORD from the rubin_hackathon .env")
+    ap.add_argument("--rotate-group", action="store_true", help="with --encrypt-group: the same as --rotate for the group layer")
     a = ap.parse_args()
     if a.encrypt_edp2 and a.mode != "public":
         sys.exit("--encrypt-edp2 applies to --mode public only")
     if a.rotate and not a.encrypt_edp2:
         sys.exit("--rotate needs --encrypt-edp2")
-    password = None
+    if a.encrypt_group and not a.encrypt_edp2:
+        sys.exit("--encrypt-group needs --encrypt-edp2 (a build without it deletes the team layer)")
+    if a.rotate_group and not a.encrypt_group:
+        sys.exit("--rotate-group needs --encrypt-group")
+    password = group_pw = None
     if a.encrypt_edp2:
         import crypto_layer as CL
         try:
             password = CL.get_password()      # a secret: never print it
+            if a.encrypt_group:
+                group_pw = CL.get_password(CL.GROUP)
+                CL.check_distinct(password, group_pw)
         except CL.LayerError as e:
-            sys.exit(f"refusing --encrypt-edp2: {e}")
+            sys.exit(f"refusing to encrypt: {e}")
 
     out = (a.out or (C.SITE if a.mode == "public" else C.PRIVATE_SITE)).resolve()
     if a.mode == "private" and out.is_relative_to(C.REPO.resolve()):
@@ -824,6 +873,8 @@ def main():
     }
     if a.encrypt_edp2:
         meta["team_access"] = True   # the site offers the password-unlocked layer in data/edp2/
+    if a.encrypt_group:
+        meta["group_access"] = True  # the unlock dialog tries data/edp2g/ too
     cols = list(cat.columns)
     if a.mode == "public":
         leak = [c for c in cols if "edp2" in c] + [s for s in sources if not C.SOURCES[s]["public"]]
@@ -920,22 +971,33 @@ def main():
 
     if a.mode != "public":
         return
-    enc_dir = data / "edp2"
+    for flag, layer in ((a.encrypt_edp2, "edp2"), (a.encrypt_group, "edp2g")):
+        if not flag and (data / layer).exists():
+            shutil.rmtree(data / layer)
+            print(f"[public] removed {data / layer} (no --encrypt-{layer.replace('edp2g', 'group')})")
     if not a.encrypt_edp2:
-        if enc_dir.exists():
-            shutil.rmtree(enc_dir)
-            print(f"[public] removed {enc_dir} (no --encrypt-edp2)")
         return
-    plain, enc_shards, ids, xshards = edp2_layer(cat, host_split)
+    team = edp2_layer(cat, host_split)
+    group = edp2_layer(cat, host_split, group=True) if a.encrypt_group else None
+    least = CL.common_sizes(team[1], group[1], n_lc) if group else None        # equal file sizes in both layers
+    write_encrypted(data, team, n_lc, CL.TEAM, password, a.rotate, least, more=bool(group))
+    if group:
+        write_encrypted(data, group, n_lc, CL.GROUP, group_pw, a.rotate_group, least)
+
+
+def write_encrypted(data: Path, parts: tuple, n_lc: int, layer, password: str, rotate: bool, least: dict[int, int] | None = None, more: bool = False) -> None:
+    import crypto_layer as CL
+    enc_dir = data / layer.dir
+    plain, enc_shards, ids, xshards = parts
     try:
-        n, info = CL.write_layer(data, password, plain, enc_shards, n_lc, ids, rotate=a.rotate, xshards=xshards)
+        n, info = CL.write_layer(data, password, plain, enc_shards, n_lc, ids, rotate=rotate, xshards=xshards, layer=layer, least=least, more=more)
     except CL.LayerError as e:
-        sys.exit(f"refusing: encrypted EDP2 layer not written: {e}")
+        sys.exit(f"refusing: encrypted EDP2 layer {layer.dir} not written: {e}")
     key = "key kept (same salt)" if info["key"].startswith("kept") else f"NEW key and salt ({info['reason']})"
     print(f"[public] wrote {enc_dir}: {n_lc + len(xshards) + 2} files, {n / 1e6:.1f} MB ciphertext; {key}; "
           f"{info['reused']} unchanged, {info['sealed']} re-encrypted with fresh IVs")
     print("[public] self-check passed: decrypts to the source, wrong password fails, no plaintext "
-          "leaks, and a no-change rebuild leaves data/edp2/ byte-identical")
+          f"leaks, and a no-change rebuild leaves data/{layer.dir}/ byte-identical")
 
 
 if __name__ == "__main__":
